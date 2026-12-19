@@ -1,7 +1,8 @@
+import { Byte } from "../../../types/binary/Byte";
 import { DoubleWord } from "../../../types/binary/DoubleWord";
-import { CPUCore } from "./CPUCore";
 import { InterruptNumbers } from "../../../types/enumerations/InterruptNumbers";
 import { ExceptionError } from "../../../types/errors/ExceptionError";
+import { FLAGS } from "../functional_units/FLAGS";
 
 /**
  * @author Erik Burmester <erik.burmester@nextbeam.net>
@@ -11,14 +12,15 @@ export class ArithmeticLogicUnit {
      * A refference to the CPU cores EFLAGS register, this ALU is associated with.
      * @readonly
      */
-    private readonly _cpu: CPUCore;
+    private readonly _flags: FLAGS;
+
 
     /**
      * Constructs a new instance from the given arguments.
      * @param cpu The cpu.
      */
-    public constructor(cpu: CPUCore) {
-        this._cpu = cpu;
+    public constructor(flags: FLAGS) {
+        this._flags = flags;
     }
 
     /**
@@ -27,7 +29,7 @@ export class ArithmeticLogicUnit {
      * @param operand A binary value.
      */
     private checkForZero(operand: DoubleWord): void {
-        this._cpu.flags.setZeroBit(operand === 0 ? 1 : 0)
+        this._flags.setZeroBit(operand === 0 ? 1 : 0)
     }
 
     /**
@@ -36,16 +38,16 @@ export class ArithmeticLogicUnit {
      * @param operand A binary value.
      */
     private checkForParity(operand: DoubleWord): void {
-        let value: number = DoubleWord.getFourthByte(operand);
+        let value: Byte = DoubleWord.getFourthByte(operand);
         let parity = 0;
 
         // count bits using bitwise ops
-        for (let i = 0; i < 8; i++) {
+        for (let i = 0; i < Byte.NUMBER_OF_BITS; i++) {
             parity ^= value & 0b1;
-            value = value >>> 1;
+            value = value >>> 1 as Byte;
         }
 
-        this._cpu.flags.setParityBit(parity === 0 ? 1 : 0)
+        this._flags.setParityBit(parity === 0 ? 1 : 0)
     }
 
     /**
@@ -55,7 +57,7 @@ export class ArithmeticLogicUnit {
      * @param operand A binary value. 
      */
     private checkForSigned(operand: DoubleWord) {
-        this._cpu.flags.setSignedBit(DoubleWord.getMostSignificantBit(operand))
+        this._flags.setSignedBit(DoubleWord.getMostSignificantBit(operand))
     }
 
     /**
@@ -65,7 +67,7 @@ export class ArithmeticLogicUnit {
      * @param sign The sign of the result
      */
     private checkForOverflow(carry: boolean, sign: boolean) {
-        this._cpu.flags.setOverflowBit(carry !== sign ? 1 : 0)
+        this._flags.setOverflowBit(carry !== sign ? 1 : 0)
     }
 
     /**
@@ -100,8 +102,8 @@ export class ArithmeticLogicUnit {
      */
     public and(firstOperand: DoubleWord, secondOperand: DoubleWord): DoubleWord {
         const result: DoubleWord = DoubleWord.fromNumber(firstOperand & secondOperand);
-        this._cpu.flags.clearCarry();
-        this._cpu.flags.clearOverflow();
+        this._flags.clearCarry();
+        this._flags.clearOverflow();
     
         this.checkForZero(result);
         this.checkForParity(result);
@@ -128,8 +130,8 @@ export class ArithmeticLogicUnit {
      */
     public or(firstOperand: DoubleWord, secondOperand: DoubleWord): DoubleWord {
         const result: DoubleWord = DoubleWord.fromNumber(firstOperand | secondOperand);
-        this._cpu.flags.clearCarry();
-        this._cpu.flags.clearOverflow();
+        this._flags.clearCarry();
+        this._flags.clearOverflow();
         this.checkForZero(result);
         this.checkForParity(result);
         this.checkForSigned(result);
@@ -155,8 +157,8 @@ export class ArithmeticLogicUnit {
      */
     public xor(firstOperand: DoubleWord, secondOperand: DoubleWord): DoubleWord {
         const result: DoubleWord = DoubleWord.fromNumber(firstOperand ^ secondOperand);
-        this._cpu.flags.clearCarry();
-        this._cpu.flags.clearOverflow();
+        this._flags.clearCarry();
+        this._flags.clearOverflow();
         this.checkForZero(result);
         this.checkForParity(result);
         this.checkForSigned(result);
@@ -173,8 +175,8 @@ export class ArithmeticLogicUnit {
      */
     public neg(operand: DoubleWord): DoubleWord {
         const result: DoubleWord = DoubleWord.fromNumber((~operand) + 1);
-        this._cpu.flags.clearCarry();
-        this._cpu.flags.clearOverflow();
+        this._flags.clearCarry();
+        this._flags.clearOverflow();
         this.checkForZero(result);
         this.checkForParity(result);
         this.checkForSigned(result);
@@ -201,8 +203,8 @@ export class ArithmeticLogicUnit {
         this.checkForSigned(result);
         this.checkForZero(result);
 
-        this.checkForOverflow(carry, this._cpu.flags.sign === 1);
-        this._cpu.flags.setCarryBit(carry ? 1 : 0)
+        this.checkForOverflow(carry, this._flags.sign === 1);
+        this._flags.setCarryBit(carry ? 1 : 0)
         return result;
     }
 
@@ -216,7 +218,7 @@ export class ArithmeticLogicUnit {
      */
     public adc(firstSummand: DoubleWord, secondSummand: DoubleWord): DoubleWord {
         
-        const numericResult = firstSummand + secondSummand + this._cpu.flags.carry;
+        const numericResult = firstSummand + secondSummand + this._flags.carry;
 
         const carry: boolean = numericResult > DoubleWord.MAX_POSITIVE_NUMBER;
         const result: DoubleWord = DoubleWord.fromNumber(numericResult);
@@ -225,8 +227,8 @@ export class ArithmeticLogicUnit {
         this.checkForParity(result);
         this.checkForSigned(result);
 
-        this.checkForOverflow(carry, this._cpu.flags.sign === 1);
-        this._cpu.flags.setCarryBit(carry ? 1 : 0)
+        this.checkForOverflow(carry, this._flags.sign === 1);
+        this._flags.setCarryBit(carry ? 1 : 0)
         return result;
     }
 
@@ -249,12 +251,14 @@ export class ArithmeticLogicUnit {
         this.checkForSigned(result);
         this.checkForZero(result);
 
-        const overflow =
-            DoubleWord.getMostSignificantBit(minuend) !== DoubleWord.getMostSignificantBit(subtrahend) &&
-            DoubleWord.getMostSignificantBit(minuend) !== DoubleWord.getMostSignificantBit(result);
+        const minuendMSB = DoubleWord.getMostSignificantBit(minuend);
 
-        this._cpu.flags.setOverflowBit(overflow ? 1 : 0);
-        this._cpu.flags.setCarryBit(barrow ? 1 : 0)
+        const overflow =
+            minuendMSB !== DoubleWord.getMostSignificantBit(subtrahend) &&
+            minuendMSB !== DoubleWord.getMostSignificantBit(result);
+
+        this._flags.setOverflowBit(overflow ? 1 : 0);
+        this._flags.setCarryBit(barrow ? 1 : 0)
 
         return result;
     }
@@ -269,7 +273,7 @@ export class ArithmeticLogicUnit {
      */
     public sbb(minuend: DoubleWord, subtrahend: DoubleWord): DoubleWord {
 
-        const numericResult = minuend - subtrahend - this._cpu.flags.carry;
+        const numericResult = minuend - subtrahend - this._flags.carry;
 
         const barrow: boolean = numericResult < 0;
         const result: DoubleWord = DoubleWord.fromNumber(numericResult);
@@ -278,12 +282,14 @@ export class ArithmeticLogicUnit {
         this.checkForParity(result);
         this.checkForSigned(result);
 
-        const overflow =
-            DoubleWord.getMostSignificantBit(minuend) !== DoubleWord.getMostSignificantBit(subtrahend) &&
-            DoubleWord.getMostSignificantBit(minuend) !== DoubleWord.getMostSignificantBit(result);
+        const minuendMSB = DoubleWord.getMostSignificantBit(minuend);
 
-        this._cpu.flags.setOverflowBit(overflow ? 1 : 0);
-        this._cpu.flags.setCarryBit(barrow ? 1 : 0)
+        const overflow =
+            minuendMSB !== DoubleWord.getMostSignificantBit(subtrahend) &&
+            minuendMSB !== DoubleWord.getMostSignificantBit(result);
+
+        this._flags.setOverflowBit(overflow ? 1 : 0);
+        this._flags.setCarryBit(barrow ? 1 : 0)
 
         return result;
     }
@@ -299,17 +305,17 @@ export class ArithmeticLogicUnit {
 
         let result: DoubleWord = DoubleWord.ZERO;
 
-        this._cpu.flags.clearCarry()
+        this._flags.clearCarry()
 
         if (DoubleWord.NUMBER_OF_BITS >= count && count > 0) {
             result = DoubleWord.fromNumber(value << count);
             const overflow =
                 count === 1 &&
                 DoubleWord.getMostSignificantBit(value) !== DoubleWord.getBit(value, 1);
-            this._cpu.flags.setOverflowBit(overflow ? 1 : 0);
+            this._flags.setOverflowBit(overflow ? 1 : 0);
 
             const carry = DoubleWord.getBit(value, count - 1 as DoubleWord.BitIndex) == 1;
-            this._cpu.flags.setCarryBit(carry ? 1 : 0);
+            this._flags.setCarryBit(carry ? 1 : 0);
         }
 
         this.checkForZero(result);
@@ -330,7 +336,7 @@ export class ArithmeticLogicUnit {
 
         let result: DoubleWord = value;
 
-        this._cpu.flags.clearCarry()
+        this._flags.clearCarry()
 
 
         if (DoubleWord.NUMBER_OF_BITS >= count && count > 0) {
@@ -339,10 +345,10 @@ export class ArithmeticLogicUnit {
             const overflow =
                 count === 1 &&
                 DoubleWord.getMostSignificantBit(value) !== DoubleWord.getBit(value, 1);
-            this._cpu.flags.setOverflowBit(overflow ? 1 : 0);
+            this._flags.setOverflowBit(overflow ? 1 : 0);
 
             const carry = DoubleWord.getBit(value, DoubleWord.NUMBER_OF_BITS - count as DoubleWord.BitIndex) == 1;
-            this._cpu.flags.setCarryBit(carry ? 1 : 0);
+            this._flags.setCarryBit(carry ? 1 : 0);
         }
 
         this.checkForZero(result);
@@ -363,15 +369,15 @@ export class ArithmeticLogicUnit {
 
         let result: DoubleWord = value;
 
-        this._cpu.flags.clearCarry()
+        this._flags.clearCarry()
 
         if (DoubleWord.NUMBER_OF_BITS >= count && count > 0) {
             result = DoubleWord.fromNumber(value >> count);
             const carry = DoubleWord.getBit(value, DoubleWord.NUMBER_OF_BITS - count as DoubleWord.BitIndex) == 1;
-            this._cpu.flags.setCarryBit(carry ? 1 : 0);
+            this._flags.setCarryBit(carry ? 1 : 0);
         }
 
-        this._cpu.flags.clearOverflow();
+        this._flags.clearOverflow();
         this.checkForZero(result);
         this.checkForParity(result);
         this.checkForSigned(result);
@@ -406,8 +412,8 @@ export class ArithmeticLogicUnit {
 
         const overflow = !properSignExtension;
 
-        this._cpu.flags.setOverflowBit(overflow ? 1 : 0);
-        this._cpu.flags.setCarryBit(overflow ? 1 : 0);
+        this._flags.setOverflowBit(overflow ? 1 : 0);
+        this._flags.setCarryBit(overflow ? 1 : 0);
 
         return result;
     }

@@ -3,15 +3,12 @@ import { DoubleWord } from "../../../types/binary/DoubleWord";
 import { FrameNumber } from "../../../types/binary/FrameNumber";
 import { FrameOffset } from "../../../types/binary/FrameOffset";
 import { PhysicalAddress } from "../../../types/binary/PhysicalAddress";
-import { AddressOutOfRangeError } from "../../../types/errors/AddressOutOfRangeError";
 
 export class RAM {
-    private static readonly capacity: number = 2**DoubleWord.NUMBER_OF_BITS;
     private readonly _cells: Map<FrameNumber, DataView>
 
     /**
      * This method constructs an instance of the RAM class.
-     * @param capacity The max. capacity of this instance of the RAM class.
      */
     public constructor() {
         this._cells = new Map<FrameNumber, DataView>();

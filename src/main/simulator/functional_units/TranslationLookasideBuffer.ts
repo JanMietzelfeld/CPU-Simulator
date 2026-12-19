@@ -5,7 +5,7 @@ export class TranslationLookasideBuffer {
 
     public static readonly TLB_ENTRIES = 64;
 
-    private tlb = new Uint32Array(TranslationLookasideBuffer.TLB_ENTRIES * 2);
+    private readonly tlb = new Uint32Array(TranslationLookasideBuffer.TLB_ENTRIES * 2);
 
     public constructor() {
         this.clear();

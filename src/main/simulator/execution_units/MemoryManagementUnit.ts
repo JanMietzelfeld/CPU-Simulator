@@ -10,10 +10,11 @@ import { VirtualAddress } from "../../../types/binary/VirtualAddress";
 import { PhysicalAddress } from "../../../types/binary/PhysicalAddress";
 import { PageTableEntry } from "../../../types/binary/PageTableEntry";
 import { FrameNumber } from "../../../types/binary/FrameNumber";
+import { RAM } from "../functional_units/RAM";
 
-interface memoryMapEntry {
-        pageTableId: number;
-        pageNumber: number;
+interface MemoryMapEntry {
+    pageTableId: number;
+    pageNumber: PageNumber;
 }
 
 /**
@@ -22,48 +23,6 @@ interface memoryMapEntry {
  * @author Erik Burmester <erik.burmester@nextbeam.net>
  */
 export class MemoryManagementUnit {
-    /**
-     * This class member stores the number of bits used for the offset in pages and page frames.
-     * @readonly
-     */
-    public static readonly NUMBER_BITS_OFFSET: number = 12;
-
-    /**
-     * This class member stores the index of the present flag bit.
-     * @readonly
-     */
-    public static readonly PRESENT_FLAG_INDEX: number = 0;
-
-    /**
-     * This class member stores the index of the writable flag bit.
-     * @readonly
-     */
-    public static readonly WRITABLE_FLAG_INDEX: number = 1;
-
-    /**
-     * This class member stores the index of the executable flag bit.
-     * @readonly
-     */
-    public static readonly EXECUTABLE_FLAG_INDEX: number = 2;
-
-    /**
-     * This class member stores the index of the flag bit, which indicates whether a page frame can be accessed
-     * only on kernel mode.
-     * @readonly
-     */
-    public static readonly ACCESSABLE_ONLY_IN_KERNEL_MODE_FLAG_INDEX: number = 3;
-
-    /**
-     * This class member stores the index of the pinned flag bit.
-     * @readonly
-     */
-    public static readonly PINNED_FLAG_INDEX: number = 4;
-
-    /**
-     * This class member stores the index of the changed flag bit.
-     * @readonly
-     */
-    public static readonly CHANGED_FLAG_INDEX: number = 5;
 
     /**
      * This member stores a reference to the Translation Lookaside Buffer.
@@ -71,12 +30,10 @@ export class MemoryManagementUnit {
      */
     private readonly _tlb: TranslationLookasideBuffer = new TranslationLookasideBuffer();
 
-    /**
-     * This member stores a reference to the Page Table Pointer register of the CPU core, this MMU
-     * instance is associated with.
-     * @readonly
-     */
     private readonly _cpu: CPUCore;
+
+    private readonly _ram: RAM;
+
 
     /**
      * This member indicates whether memory virtualization is enabled.
@@ -93,7 +50,7 @@ export class MemoryManagementUnit {
      *  pageNumber: number
      * }
      */
-    public reverseMemoryMap: memoryMapEntry[][] = [];
+    public readonly reverseMemoryMap: MemoryMapEntry[][] = [];
 
     private _tlbHasChanged: boolean = false;
 
@@ -103,6 +60,7 @@ export class MemoryManagementUnit {
      */
     public constructor(cpu: CPUCore) {
         this._cpu = cpu;
+        this._ram = cpu.mainMemory;
     }
 
     /**
@@ -156,7 +114,7 @@ export class MemoryManagementUnit {
      */
     public writeDoublewordTo(virtualAddress: VirtualAddress, doubleword: DoubleWord, attemptsToExecute: boolean): void {
         const physicalAddress: PhysicalAddress = this.translate(virtualAddress, true, attemptsToExecute);
-        this._cpu.mainMemory.writeDoubleWordTo(physicalAddress, doubleword);
+        this._ram.writeDoubleWordTo(physicalAddress, doubleword);
     }
 
     /**
@@ -168,7 +126,7 @@ export class MemoryManagementUnit {
      */
     public readDoublewordFrom(virtualAddress: VirtualAddress, attemptsToExecute: boolean): DoubleWord {
         const physicalAddress: PhysicalAddress = this.translate(virtualAddress, false, attemptsToExecute);
-        return this._cpu.mainMemory.readDoublewordFrom(physicalAddress);
+        return this._ram.readDoublewordFrom(physicalAddress);
     }
 
     /**
@@ -180,7 +138,7 @@ export class MemoryManagementUnit {
      */
     public writeByteTo(virtualAddress: VirtualAddress, data: Byte): void {
         const physicalAddress: PhysicalAddress = this.translate(virtualAddress, true, false);
-        this._cpu.mainMemory.writeByteTo(physicalAddress, data);
+        this._ram.writeByteTo(physicalAddress, data);
     }
 
     /**
@@ -193,7 +151,7 @@ export class MemoryManagementUnit {
      */
     public readByteFrom(virtualAddress: VirtualAddress): Byte {
         const physicalAddress: PhysicalAddress = this.translate(virtualAddress, false, false);
-        return this._cpu.mainMemory.readByteFrom(physicalAddress);
+        return this._ram.readByteFrom(physicalAddress);
     }
 
     /**
@@ -203,7 +161,7 @@ export class MemoryManagementUnit {
      */
     public clearDoubleWord(virtualAddress: VirtualAddress): void {
         const physicalAddress: PhysicalAddress = this.translate(virtualAddress, false, false);
-        this._cpu.mainMemory.writeDoubleWordTo(physicalAddress, DoubleWord.ZERO);
+        this._ram.writeDoubleWordTo(physicalAddress, DoubleWord.ZERO);
     }
 
     /**
@@ -224,7 +182,19 @@ export class MemoryManagementUnit {
         }
 
         const pageNumber = PageNumber.fromVirtualAddress(virtualAddress);
-        let pageTableEntry: PageTableEntry = disableTlb ? this.findPageTableEntry(virtualAddress) : this._tlb.get(pageNumber) ?? this.findPageTableEntry(virtualAddress);
+
+        let pageTableEntryPhysicalAddress: PhysicalAddress | undefined;
+        let pageTableEntry: PageTableEntry | undefined;
+        
+        if (!disableTlb) {
+            pageTableEntry = this._tlb.get(pageNumber);
+        }
+
+        if (pageTableEntry === undefined) {
+            pageTableEntryPhysicalAddress = this.findPageTableEntryPhysicalAddress(virtualAddress);
+            pageTableEntry = this._ram.readDoublewordFrom(pageTableEntryPhysicalAddress) as PageTableEntry;
+        }
+
         let pageTableEntryFlags: PageTableEntryFlags = PageTableEntry.getFlags(pageTableEntry);
 
         // Check if a page frame is connected to the page to which the specified virtual address refers.
@@ -255,12 +225,12 @@ export class MemoryManagementUnit {
             pageTableEntryFlags = PageTableEntryFlags.setChangedFlagBit(pageTableEntryFlags, 1);
             pageTableEntry = PageTableEntry.fromFlagAndFrameNumber(pageTableEntryFlags, PageTableEntry.getFrameNumber(pageTableEntry));
             // Update flag bits of page table entry in memory as well.
-            this._cpu.mainMemory.writeDoubleWordTo(this.findPageTableEntryPhysicalAddress(virtualAddress), pageTableEntry);
+            this._ram.writeDoubleWordTo(pageTableEntryPhysicalAddress ?? this.findPageTableEntryPhysicalAddress(virtualAddress), pageTableEntry);
             updatedPageTable = true;
         }
 
         // Update or insert the physical memory address into the Translation Lookaside Buffer.
-        if (!disableTlb && (!this._tlb.has(pageNumber) || updatedPageTable)) {
+        if (!disableTlb && (updatedPageTable || !this._tlb.has(pageNumber))) {
             this._tlb.insert(pageNumber, pageTableEntry);
             this._tlbHasChanged = this._cpu.debugKernel || this._cpu.flags.isInUserMode();
         }
@@ -277,34 +247,24 @@ export class MemoryManagementUnit {
      * @returns The physical address of the wanted L2 page table entry.
      */
     private findPageTableEntryPhysicalAddress(virtualAddress: VirtualAddress): PhysicalAddress {
-        const pageDirectoryIndex: number = (virtualAddress >>> 22) & 0x3FF;
-        const pageTableIndex: number = (virtualAddress >>> 12) & 0x3FF;
+        const pageNumber = PageNumber.fromVirtualAddress(virtualAddress);
+        const pageDirectoryIndex: number = PageNumber.getPageDirectoryIndex(pageNumber);
 
         const pageDirectoryEntryPhysical: PhysicalAddress = PhysicalAddress.fromNumber(this._cpu.ptp.content + pageDirectoryIndex * 4);
-        const pageDirectoryEntry: PageTableEntry = this._cpu.mainMemory.readDoublewordFrom(pageDirectoryEntryPhysical) as PageTableEntry;
+        const pageDirectoryEntry: PageTableEntry = this._ram.readDoublewordFrom(pageDirectoryEntryPhysical) as PageTableEntry;
 
         const pageDirectoryEntryFlags: PageTableEntryFlags = PageTableEntry.getFlags(pageDirectoryEntry);
 
         if (!PageTableEntryFlags.isPresent(pageDirectoryEntryFlags)) {
-
             this.pageFaultAddress = virtualAddress;
-            
             throw new ExceptionError(InterruptNumbers.PAGE_FAULT);
         }
 
-        //Level 2 Page Table
-        const pageTableBase = (PageTableEntry.getFrameNumber(pageDirectoryEntry) << MemoryManagementUnit.NUMBER_BITS_OFFSET) >>> 0;
-        const pageTableEntryPhysicalAddress: PhysicalAddress = PhysicalAddress.fromNumber(pageTableBase + (pageTableIndex * 4));
-        return pageTableEntryPhysicalAddress;
-    }
+        const pageTableIndex: number = PageNumber.getPageTableIndex(pageNumber);
 
-    /**
-     * This method takes a virtual address and returns the L2 page table entry, which maps the virtual address to a physical frame.
-     * @param virtualAddress The virtual address to find the L2 page table entry for.
-     * @returns The page table entry that was searched for.
-     */
-    private findPageTableEntry(virtualAddress: VirtualAddress): PageTableEntry {
-        return this._cpu.mainMemory.readDoublewordFrom(this.findPageTableEntryPhysicalAddress(virtualAddress)) as PageTableEntry;
+        //Level 2 Page Table
+        return PhysicalAddress.fromPageTableEntryAndVirtualAddress(pageDirectoryEntry, VirtualAddress.fromNumber(pageTableIndex * 4));
+
     }
 
     /**
@@ -364,7 +324,7 @@ export class MemoryManagementUnit {
      */
     public findVirtualFromPhysical(physicalAddress: PhysicalAddress): VirtualAddress[] {
         const frameNumber: FrameNumber = FrameNumber.fromPhysicalAddress(physicalAddress);
-        const reverseMemoryMapEntry: memoryMapEntry[] = this.reverseMemoryMap[frameNumber] ?? [];
+        const reverseMemoryMapEntry: MemoryMapEntry[] = this.reverseMemoryMap[frameNumber] ?? [];
         const virtualAddresses: VirtualAddress[] = [];
         for (const entry of reverseMemoryMapEntry) {
             const pNumber: number = entry.pageNumber << 12;
