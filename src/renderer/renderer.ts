@@ -2,7 +2,7 @@ import { DoubleWord } from "../types/binary/DoubleWord";
 import { Byte } from "../types/binary/Byte";
 import { PhysicalAddress } from "../types/binary/PhysicalAddress";
 import { VirtualAddress } from "../types/binary/VirtualAddress";
-import { ProgramExecutionStepping } from "../types/enumerations/ProgramExecutionStepping";
+import { MAX_LOG_LINES, ProgramExecutionStepping } from "../types/enumerations/ProgramExecutionStepping";
 import { disassembleIfPossble } from "../main/simulator/Disassembler";
 
 /**
@@ -238,11 +238,6 @@ export class Renderer {
      * This field stores the memory end address from the input box in the detailed RAM view.
      */
     public ramViewEndAddress: number;
-
-    /**
-     * This field stores the maximum allowed amount of lines for the log widget.
-     */
-    private readonly _maxLogLines: number = 1000;
 
     /**
      * This field stores the labels for the cycle button.
@@ -1668,9 +1663,11 @@ export class Renderer {
         const targetAddressIndex: number = await this.createUpdateDetailedRamViewTable(this.ramViewStartAddress, this.ramViewEndAddress, targetAddress);
         const rowIndex = this.ramDataRepresentation === "UTF-8" || this.ramDataRepresentation === "ASSEMBLY" ? targetAddressIndex : blocksBefore;
         const tableRow = tableBody.rows[rowIndex];
-        for (const cell of tableRow.cells) {
-            cell.classList.add("highlighted");
-            tableBody.rows[rowIndex - 1 < 0 ? 0 : rowIndex - 1].scrollIntoView();
+        if (tableRow !== undefined) {
+            for (const cell of tableRow.cells) {
+                cell.classList.add("highlighted");
+                tableBody.rows[rowIndex - 1 < 0 ? 0 : rowIndex - 1].scrollIntoView();
+            }
         }
     }
 
@@ -1734,8 +1731,8 @@ export class Renderer {
         if (log !== null) {
             const logContent: Element = log.children.namedItem("log-content")!;
             const fragment = document.createDocumentFragment();
-            const shortenedLines = messageBatch.slice(-this._maxLogLines);
-            if (messageBatch.length >= this._maxLogLines) {
+            const shortenedLines = messageBatch.slice(-MAX_LOG_LINES);
+            if (messageBatch.length >= MAX_LOG_LINES) {
                 logContent.innerHTML = "";
             }
             for (const line of shortenedLines) {
@@ -1751,7 +1748,7 @@ export class Renderer {
             }
             logContent.appendChild(fragment);
 
-            while (logContent.children.length > this._maxLogLines) {
+            while (logContent.children.length > MAX_LOG_LINES) {
                 logContent.removeChild(logContent.firstElementChild!);
             }
             logContent.scrollTop = logContent.scrollHeight;

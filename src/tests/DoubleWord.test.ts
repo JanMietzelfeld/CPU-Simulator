@@ -2,7 +2,6 @@ import { ArithmeticLogicUnit } from "../main/simulator/execution_units/Arithmeti
 import { DoubleWord } from "../types/binary/DoubleWord";
 import { CPUCore } from "../main/simulator/execution_units/CPUCore";
 import { RAM } from "../main/simulator/functional_units/RAM";
-import { DataSizes } from "../types/enumerations/DataSizes";
 import { GUILogger } from "../main/simulator/GUILogger";
 import { DebugLogger } from "../main/simulator/DebugLogger";
 
@@ -41,10 +40,10 @@ describe("Create doubleword from decimal integer values", () => {
 
     test("Measure toNumber() performance", () => {
         const debugLogger: DebugLogger = new DebugLogger(500, 500);
-        const guiLogger: GUILogger = new GUILogger(1000, 100, true);
+        const guiLogger: GUILogger = new GUILogger();
         const mainMemory = new RAM();
-        const cpu = new CPUCore(mainMemory, DataSizes.DOUBLEWORD, "./os_filesystem", debugLogger, guiLogger);
-        const alu: ArithmeticLogicUnit = new ArithmeticLogicUnit(cpu);
+        const cpu = new CPUCore(mainMemory, "./os_filesystem", debugLogger, guiLogger);
+        const alu: ArithmeticLogicUnit = new ArithmeticLogicUnit(cpu.flags);
         const repetitions = 100_000;
         let dword = DoubleWord.ZERO
         for (let i = 0; i < repetitions; i++) {

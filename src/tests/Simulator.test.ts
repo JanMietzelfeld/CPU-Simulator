@@ -1,5 +1,4 @@
 
-import { TranslationLookasideBuffer } from "../main/simulator/functional_units/TranslationLookasideBuffer";
 import { SimulationController } from "../main/simulator/SimulationController";
 import { ProgramExecutionStepping } from "../types/enumerations/ProgramExecutionStepping";
 
@@ -29,7 +28,7 @@ describe('Test Simulator', () => {
 
     let endTime = performance.now();
 
-    const osExecutedInstructions = simulator.core.executedInstructions;
+    const osExecutedInstructions = simulator.core.executedInstructionsInCurrentCycle;
     const osTime = ((endTime - startTime) / 1000);
 
     console.log("Initializing OS: " +  Math.floor(osTime * 1000) + "ms");
@@ -43,7 +42,7 @@ describe('Test Simulator', () => {
 
     endTime = performance.now();
 
-    const programExecutedInstructions = simulator.core.executedInstructions;
+    const programExecutedInstructions = simulator.core.executedInstructionsInCurrentCycle;
     const programTime = ((endTime - startTime) / 1000);
 
     console.log("Execution: " +  Math.floor(programTime*1000) + "ms");

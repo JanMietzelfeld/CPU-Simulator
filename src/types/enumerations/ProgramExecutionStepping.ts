@@ -9,3 +9,5 @@ export enum ProgramExecutionStepping {
     PROCESS_EXIT,
     BREAKPOINT,
 }
+
+export const MAX_LOG_LINES: number = 1000;

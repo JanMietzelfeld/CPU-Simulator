@@ -9,7 +9,6 @@ import { FrameNumber } from "../types/binary/FrameNumber";
 import { FrameOffset } from "../types/binary/FrameOffset";
 import { PhysicalAddress } from "../types/binary/PhysicalAddress";
 import { VirtualAddress } from "../types/binary/VirtualAddress";
-import { DataSizes } from "../types/enumerations/DataSizes";
 
 describe("Read from and write to main memory using MMU as proxy", () => {
     let debugLogger: DebugLogger;
@@ -20,8 +19,8 @@ describe("Read from and write to main memory using MMU as proxy", () => {
 
     beforeAll(() => {
         debugLogger = new DebugLogger(500, 500);
-        guiLogger = new GUILogger(1000, 100, true);
-        cpu = new CPUCore(mainMemory, DataSizes.DOUBLEWORD, "./os_filesystem", debugLogger, guiLogger);
+        guiLogger = new GUILogger();
+        cpu = new CPUCore(mainMemory, "./os_filesystem", debugLogger, guiLogger);
         mmu = new MemoryManagementUnit(cpu);
     });
 

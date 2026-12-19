@@ -77,13 +77,14 @@ describe('Encode instructions', () => {
     test("Encode assembly programs", () => {        
         const result: DoubleWord[] = assembler.assemble(readFileSync("./os_filesystem/testing/loop.asm", "utf8"), 0, ProgramMetadata.InstructionEncodingType.VARIABLE_SIZE_WITH_EMBEDDABLE_OPERANDS);
         const expectedOutput: DoubleWord[] = [
-            DoubleWord.fromNumber(303195136),
+            DoubleWord.fromNumber(311558144),
+            DoubleWord.fromNumber(500000),
 
             DoubleWord.fromNumber(34734336),
 
             DoubleWord.fromNumber(118620160),
 
-            DoubleWord.fromNumber(239076352),
+            DoubleWord.fromNumber(239077376),
 
             DoubleWord.fromNumber(303173888),
             

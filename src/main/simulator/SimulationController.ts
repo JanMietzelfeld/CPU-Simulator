@@ -2,7 +2,6 @@ import { Assembler } from "./Assembler";
 import { CPUCore } from "./execution_units/CPUCore";
 import { RAM } from "./functional_units/RAM";
 import { DoubleWord } from "../../types/binary/DoubleWord";
-import { DataSizes } from "../../types/enumerations/DataSizes";
 import { existsSync, readFileSync, writeFileSync } from "fs";
 import { DebugLogger } from "./DebugLogger";
 import { Byte } from "../../types/binary/Byte";
@@ -19,21 +18,8 @@ export class SimulationController {
     public readonly mainMemory: RAM;
     private static _instance: SimulationController | null = null;
     public readonly assembler: Assembler;
-    private _programmLoaded: boolean;
-    private _debugLogger: DebugLogger;
-    private _guiLogger: GUILogger;
-
-    /**
-     * This class member stores the highest available memory address of physical memory.
-     * @readonly
-     */
-    public static readonly HIGH_ADDRESS_PHYSICAL_MEMORY_DEC: number = 0xFFFFFFFF; // 4_294_967_295
-
-    /**
-     * This class member stores the highest available memory address of physical memory.
-     * @readonly
-     */
-    public static readonly LOW_ADDRESS_PHYSICAL_MEMORY_DEC: number = 0;
+    private readonly _debugLogger: DebugLogger;
+    private readonly _guiLogger: GUILogger;
 
     /**
      * This class member stores the highest physical memory address of the kernel space.
@@ -51,8 +37,6 @@ export class SimulationController {
 
     public readonly inDevMode: boolean;
 
-    public static instructionCount = 0;
-
     /**
      * Creates a new instance.
      * @param pathToLanguageDefinition The path to the language definition file.
@@ -60,14 +44,13 @@ export class SimulationController {
      * @param [processingWidth=DataSizes.DOUBLEWORD] The processing width of the simulated CPU.
      * @param [devMode=false] 
      */
-    private constructor(pathToLanguageDefinition: string, pathToOSFilesystem: string, processingWidth: DataSizes = DataSizes.DOUBLEWORD, devMode: boolean = false) {
+    private constructor(pathToLanguageDefinition: string, pathToOSFilesystem: string, devMode: boolean = false) {
         this._debugLogger = new DebugLogger(2000, 500);
-        this._guiLogger = new GUILogger(4000, 100);
+        this._guiLogger = new GUILogger();
         this.mainMemory = new RAM();
         this.pathToOSFilesystem = pathToOSFilesystem;
-        this.core = new CPUCore(this.mainMemory, processingWidth, pathToOSFilesystem, this._debugLogger, this._guiLogger);
+        this.core = new CPUCore(this.mainMemory, pathToOSFilesystem, this._debugLogger, this._guiLogger);
         this.assembler = new Assembler(pathToLanguageDefinition, pathToOSFilesystem);
-        this._programmLoaded = true;
         this.autoScrollForPageTableEnabled = true;
         this.inDevMode = devMode;
     }
@@ -75,14 +58,6 @@ export class SimulationController {
     public dispose(): void {
         this._debugLogger.dispose();
         this._guiLogger.dispose();
-    }
-
-    /**
-     * This method checks whether an assembly programm is currently loaded into the main memory.
-     * @returns True, if an assembly programm is currently loaded into main memory, false otherwise.
-     */
-    public get programmLoaded(): boolean {
-        return this._programmLoaded;
     }
 
     /**
@@ -95,7 +70,7 @@ export class SimulationController {
      */
     public static getInstanceOrCreate(pathToLanguageDefinition: string, pathToOSFilesystem: string, devMode: boolean = false): SimulationController {
         if (SimulationController._instance === null) {
-            SimulationController._instance = new SimulationController(pathToLanguageDefinition, pathToOSFilesystem, DataSizes.DOUBLEWORD, devMode);
+            SimulationController._instance = new SimulationController(pathToLanguageDefinition, pathToOSFilesystem, devMode);
             SimulationController._instance.bootKernel();
         }
         return SimulationController._instance;
@@ -136,7 +111,7 @@ export class SimulationController {
         const metatdata: ProgramMetadata = ProgramMetadata.fromBuffer(buffer);
         
         // load text segment
-        let codeStartAddress = ProgramMetadata.getTextSegmentVirtualStartAddress(metatdata); //header position for text segment start address
+        const codeStartAddress = ProgramMetadata.getTextSegmentVirtualStartAddress(metatdata); //header position for text segment start address
         const codeFileOffset = ProgramMetadata.getTextSegmentFileOffset(metatdata); //header position for code offset in binary
         const programLength = ProgramMetadata.getTextSegmentSize(metatdata); //header position for program size
         this.loadSegment(codeFileOffset, programLength, codeStartAddress, buffer);

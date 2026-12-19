@@ -2,7 +2,6 @@ import { FLAGS as FLAGS } from "../functional_units/FLAGS";
 import { RAM } from "../functional_units/RAM";
 import { GeneralPurposeRegister } from "../functional_units/GeneralPurposeRegister";
 import { MemoryManagementUnit } from "./MemoryManagementUnit";
-import { DataSizes } from "../../../types/enumerations/DataSizes";
 import { DoubleWord } from "../../../types/binary/DoubleWord";
 import { ArithmeticLogicUnit } from "./ArithmeticLogicUnit";
 import { InstructionRegister } from "../functional_units/InstructionRegister";
@@ -26,7 +25,7 @@ import { EncodedOperandTypes } from "../../../types/enumerations/EncodedOperandT
 import { VirtualAddress } from "../../../types/binary/VirtualAddress";
 import { Bit } from "../../../types/binary/Bit";
 import { ProgramExecutionStepping } from "../../../types/enumerations/ProgramExecutionStepping";
-import { GUILogger } from "../GUILogger";
+import { BinaryIntructionLog, GUILogger } from "../GUILogger";
 import { BreakpointError } from "../../../types/errors/BreakpointError";
 
 export enum RunStatus {
@@ -39,24 +38,6 @@ export enum RunStatus {
  * @author Erik Burmester <erik.burmester@nextbeam.net>
  */
 export class CPUCore {
-
-    /**
-     * An error message template that is used when operands are missing.
-     * @readonly
-     */
-    private static readonly _ERROR_MESSAGE_MISSING_OPERAND: string = 
-        "The instruction requires exactly __NBR_REQUIRED__, but found only __NBR_FOUND__.";
-
-    /**
-     * An error message template that is used when an operand with an unsupported type is used.
-     * @readonly
-     */
-    private static readonly _ERROR_MESSAGE_INVALID_OPERANDTYPE: string = 
-        "The operand type '__OPERAND_TYPE__' is not supported by the '__INSTRUCTION__' instruction.";
-
-    private static readonly _ERROR_MESSAGE_REGISTER_NOT_WRITABLE_IN_USER_MODE: string =
-        "Could not write to the __REGISTER__ register as it is read-only in user mode.";
-
     /**
      * This member is used as a flag and indicates, whether virtualization is enabled or not.
      */
@@ -151,42 +132,32 @@ export class CPUCore {
      */
     public readonly alu: ArithmeticLogicUnit;
 
-    // /**
-    //  * The highest virtual address of the STACK segment in decimal format.
-    //  * @readonly
-    //  */
-    // private readonly _highestAddressOfStackDec: number;
-
-    // /**
-    //  * The lowest virtual address of the STACK segment in decimal format.
-    //  * @readonly
-    //  */
-    // private readonly _lowestAddressOfStackDec: number;
-
-    /**
-     * The maximum number of bits that can be processed in one cycle.
-     * Currently, only 32 bits (a doubleword) are supported.
-     * This value is unused at the moment.
-     * @readonly
-     */
-    private readonly _processingWidth: DataSizes;
-
-    private interruptQueue: InterruptNumbers[] = [];
+    private readonly interruptQueue: InterruptNumbers[] = [];
 
     /**
      *  The binary encoded type of the currently executed instruction.
      */
-    private _decodedInstruction: Instruction = new Instruction(OpCode.ADD, null, null);
+    private readonly _decodedInstruction: Instruction = new Instruction(OpCode.ADD, null, null);
     
-    public fs: PassthroughFilesystem;
+    public readonly fs: PassthroughFilesystem;
 
     public readonly timer: Timer;
     public readonly periodicTimer: PeriodicTimer;
 
-    public mainMemory: RAM;
+    public readonly mainMemory: RAM;
 
     private readonly firstOperandInstructionValue: InstructionOperand = new InstructionOperand();
     private readonly secondOperandInstructionValue: InstructionOperand = new InstructionOperand();
+
+    /**
+     * This field stores a DebugLogger instance to log to the typescript console.
+     */
+    private readonly _debugLogger: DebugLogger;
+
+    /**
+     * This field stores a GUILogger instance to log to the log widget in the gui.
+     */
+    private readonly _guiLogger: GUILogger;
 
     /**
      * This field stores the program execution stepping.
@@ -203,16 +174,6 @@ export class CPUCore {
      * This boolean is used to track if a program exited. It is used in combination with the ProgramExecutionStepping to determine if the simulator should halt.
      */
     private _programExited: boolean;
-
-    /**
-     * This field stores a DebugLogger instance to log to the typescript console.
-     */
-    private readonly _debugLogger: DebugLogger;
-
-    /**
-     * This field stores a GUILogger instance to log to the log widget in the gui.
-     */
-    private readonly _guiLogger: GUILogger;
 
     /**
      * This record is used as lookup to determine if an OpCode is a breakpoint in the defined program stepping mode.
@@ -233,25 +194,26 @@ export class CPUCore {
     /**
      * This field stores a set of breakpoints to stop on, if the execution stepping mode is set to breakpoint.
      */
-    private _breakpoints: Set<PhysicalAddress> = new Set<PhysicalAddress>();
+    private readonly _breakpoints: Set<PhysicalAddress> = new Set<PhysicalAddress>();
 
     /**
      * This field stores the current physical address of the instruction that is being executed.
      */
     private _currentPhysicalAddress: PhysicalAddress = PhysicalAddress.fromNumber(0);
 
+    private _runStatus: RunStatus = RunStatus.Running;
+
     public MAX_INSTRUCTIONS_PER_CYCLE = 100_000;
 
-    private _runStatus: RunStatus = RunStatus.Running;
+    public executedInstructionsInCurrentCycle: number = 0;
 
 
     /**
      * Constructs an instance of a CPU core.
      * @param mainMemory The main memory of the system.
-     * @param processingWidth The maximum number of bits that can be processed in one cycle. Defaults to 32 bits (a doubleword).
      * @param pathToOSFilesystem 
      */
-    public constructor(mainMemory: RAM, processingWidth: DataSizes, pathToOSFilesystem: string, debugLogger: DebugLogger, guiLogger: GUILogger) {
+    public constructor(mainMemory: RAM, pathToOSFilesystem: string, debugLogger: DebugLogger, guiLogger: GUILogger) {
         this._virtualizationEnabled = false;
         this.eax = new GeneralPurposeRegister("EAX");
         this.ebx = new GeneralPurposeRegister("EBX");
@@ -266,15 +228,12 @@ export class CPUCore {
         this.itp = new PointerRegister("ITP");
         this.ptp = new PointerRegister("PTP");
         this.gptp = null;
-        // TODO: Adopt ALU to be able to use different processing widths.
-        this.alu = new ArithmeticLogicUnit(this);
-        // TODO: Adopt MMU to be able to use different processing widths.
+        this.alu = new ArithmeticLogicUnit(this.flags);
         this.mainMemory = mainMemory;
         this.mmu = new MemoryManagementUnit(this);
         this.fs = new PassthroughFilesystem(pathToOSFilesystem);
         this.timer = new Timer(this);
         this.periodicTimer = new PeriodicTimer(this);
-        this._processingWidth = processingWidth;
         this.executionStepping = ProgramExecutionStepping.SINGLE;
         this.debugKernel = true;
         this._programExited = false;
@@ -310,15 +269,12 @@ export class CPUCore {
         return this._virtualizationEnabled;
     }
 
-    public executedInstructions: number = 0;
-
-
     /**
      * This method performs a single user instruction cycle.
      */
     public cycle(): void {
 
-        this.executedInstructions = 0;
+        this.executedInstructionsInCurrentCycle = 0;
 
         do {
             if (this.interruptQueue.length !== 0 && this.flags.interrupt) {
@@ -326,6 +282,7 @@ export class CPUCore {
                     this.handleInterrupt(this.interruptQueue.shift()!);
                 } catch(error) {
                     if (error instanceof BreakpointError) {
+                        this._guiLogger.flush();
                         return;
                     }
                     
@@ -345,6 +302,7 @@ export class CPUCore {
                     if (!(error instanceof BreakpointError)) {
                        this.logToLogger("Simulation halted due to an internal error: " + this.errorToString(error));
                     }
+                    this._guiLogger.flush();
                     this._runStatus = RunStatus.Halted;
                     return;
                 }
@@ -372,6 +330,7 @@ export class CPUCore {
                         this.timer.countDown();
                         this.periodicTimer.countDown();
                     }
+                    this._guiLogger.flush();
                     return;
                 }
             }
@@ -384,11 +343,12 @@ export class CPUCore {
             }
 
             // Failsafe to prevent infinite loop if no breakpoint exists
-            this.executedInstructions += isInUserMode || this.debugKernel ? 1 : 0 
+            this.executedInstructionsInCurrentCycle += isInUserMode || this.debugKernel ? 1 : 0 
 
-        } while(this.executedInstructions < this.MAX_INSTRUCTIONS_PER_CYCLE);
+        } while(this.executedInstructionsInCurrentCycle < this.MAX_INSTRUCTIONS_PER_CYCLE);
 
         this.logToLogger("Cycle limit reached. No breakpoint found for the selected stepping mode!");
+        this._guiLogger.flush();
     }
 
     /**
@@ -397,7 +357,7 @@ export class CPUCore {
      */
     public handleInterrupt(number: InterruptNumbers): void
     {
-        if (this.flags.interrupt == 0) {
+        if (this.flags.interrupt === 0) {
             this._runStatus = RunStatus.Running;
             this.reset(); //A CPU exception while interrupt are disabled -> panic, reset system
             throw new Error("Kernel Panic");
@@ -570,22 +530,19 @@ export class CPUCore {
         this._decodedInstruction.operand1 = decodedFirstOperand;
         this._decodedInstruction.operand2 = decodedSecondOperand;
 
-        if ((DebugLogger.logging || this.debugKernel || this.flags.isInUserMode()) && this._runStatus === RunStatus.Running) {
-            let logText = this.getLogText(OpCode[decodedOpCode])
 
-            if (this.flags.isInKernelMode()) {
-                logText = "Kernel Executing:    " + logText;
-            } else {
-                logText = "Executing:    " + logText;
+        if (DebugLogger.logging && this._runStatus === RunStatus.Running) {
+            const logText = this.getLogBinary(this._decodedInstruction);
+            this._debugLogger.push(logText);
+
+            if (this.debugKernel || this.flags.isInUserMode()) {
+                this._guiLogger.push(logText);
             }
-
-
-            if (this.debugKernel || this.flags.isInUserMode()) {                                
-                this.logToLogger(logText);
-            } else if (DebugLogger.logging) {
-                this._debugLogger.push(logText);
-            }
+        } else if ((this.debugKernel || this.flags.isInUserMode()) && this._runStatus === RunStatus.Running) {
+            const logText = this.getLogBinary(this._decodedInstruction);
+            this._guiLogger.push(logText);
         }
+    
 
         // Check for breakpoints on the current instruction.
         if ((this.debugKernel || this.flags.isInUserMode()) && this._runStatus === RunStatus.Running) {
@@ -848,51 +805,62 @@ export class CPUCore {
         }
     }
 
-    private getLogText(currentOperation: string): string {
-        let text = currentOperation;
+    private getLogBinary(instruction: Instruction): BinaryIntructionLog | string {
+        const currentOperation = instruction.instruction;
 
-        if (this._decodedInstruction.operandCount === 1) {
-            if (this._decodedInstruction.operand1!.type === EncodedOperandTypes.IMMEDIATE) {
-                text += " 0x" + this._decodedInstruction.operand1!.value.toString(16);
-            } else if (this._decodedInstruction.operand1!.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-                text += " @0x" + this._decodedInstruction.operand1!.value.toString(16) + " ($0x" + this.mmu.readDoublewordFrom(this._decodedInstruction.operand1!.value, false).toString(16) + ")";
-            } else {
-                const register = this.decodeReadableRegister(this._decodedInstruction.operand1!.value);
+        if (instruction.operandCount === 0) {
+            return [instruction.instruction, null, null];
+        }
 
-                if (this._decodedInstruction.operand1!.type === EncodedOperandTypes.REGISTER_INDIRECT) {
-                    text += " *%" + register.name + " (*0x" + register.content.toString(16) + ")" + " (0x" + this.mmu.readDoublewordFrom(register.content, false).toString(16) + ")";
-                } else {
-                    text += " %" + register.name + " (0x" + register.content.toString(16) + ")";
-                }
+        const operand1 = instruction.operand1!;
+
+        if (instruction.operandCount === 1) {
+            if (operand1.type === EncodedOperandTypes.IMMEDIATE) {
+                return [currentOperation, [operand1.type, operand1.value], null];
+            }  
+            if (operand1.type === EncodedOperandTypes.REGISTER_DIRECT) {
+                const register = this.decodeReadableRegister(operand1.value);
+                return [currentOperation, [operand1.type, [operand1.value, register.content]], null];
             }
-        } else if (this._decodedInstruction.operandCount === 2) {
-            let operand: DoubleWord;
-
-            if (this._decodedInstruction.operand1!.type === EncodedOperandTypes.IMMEDIATE) {
-                operand = this._decodedInstruction.operand1!.value;
-            } else if (this._decodedInstruction.operand1!.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-                operand = this.mmu.readDoublewordFrom(this._decodedInstruction.operand1!.value, false);
-            } else {
-                operand = this.readRegister(this._decodedInstruction.operand1!);
+            if (operand1.type === EncodedOperandTypes.REGISTER_INDIRECT) {
+                const register = this.decodeReadableRegister(operand1.value);
+                const memoryValue = this.mmu.readDoublewordFrom(register.content, false);
+                return [currentOperation, [operand1.type, [operand1.value, register.content, memoryValue]], null];
             }
-            const hexOperand = operand.toString(16);
-            text += " 0x" + hexOperand;
+            if (operand1.type === EncodedOperandTypes.MEMORY_ADDRESS) {
+                const memoryAddress = this.mmu.readDoublewordFrom(operand1.value, false);
+                return [currentOperation, [operand1.type, [operand1.value, memoryAddress]], null];
+            }
+        } else if (instruction.operandCount === 2) {
+            const operand2 = instruction.operand2!;
 
-            if (this._decodedInstruction.operand2!.type === EncodedOperandTypes.IMMEDIATE) {
-                text += ", 0x" + this._decodedInstruction.operand2!.value.toString(16);
-            } else if (this._decodedInstruction.operand2!.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-                text += ", @0x" + this._decodedInstruction.operand1!.value.toString(16) + " ($0x" + this.mmu.readDoublewordFrom(this._decodedInstruction.operand1!.value, false).toString(16) + ")";
+            let firstOperandValue: DoubleWord;
+
+            if (operand1.type === EncodedOperandTypes.IMMEDIATE) {
+                firstOperandValue = operand1.value;
+            } else if (operand1.type === EncodedOperandTypes.MEMORY_ADDRESS) {
+                firstOperandValue = this.mmu.readDoublewordFrom(operand1.value, false);
             } else {
-                const register = this.decodeReadableRegister(this._decodedInstruction.operand2!.value);
+                firstOperandValue = this.readRegister(operand1);
+            }
 
-                if (this._decodedInstruction.operand2!.type === EncodedOperandTypes.REGISTER_INDIRECT) {
-                    text += ", *%" + register.name + " (*0x" + register.content.toString(16) + ")" + " (0x" + this.mmu.readDoublewordFrom(register.content, false).toString(16) + ")";
-                } else {
-                    text += ", %" + register.name + " (0x" + register.content.toString(16) + ")";
-                }
+
+            if (operand2.type === EncodedOperandTypes.IMMEDIATE) {
+                return [currentOperation, [operand1.type, firstOperandValue], [operand2.type, operand2.value]];
+            } else if (operand2.type === EncodedOperandTypes.REGISTER_DIRECT) {
+                const register = this.decodeReadableRegister(operand2.value);
+                return [currentOperation, [operand1.type, firstOperandValue], [operand2.type, [operand2.value, register.content]]];
+            } else if (operand2.type === EncodedOperandTypes.REGISTER_INDIRECT) {
+                const register = this.decodeReadableRegister(operand2.value);
+                const memoryValue = this.mmu.readDoublewordFrom(register.content, false);
+                return [currentOperation, [operand1.type, firstOperandValue], [operand2.type, [operand2.value, register.content, memoryValue]]];
+            } else if (operand2.type === EncodedOperandTypes.MEMORY_ADDRESS) {
+                const memoryAddress = this.mmu.readDoublewordFrom(operand2.value, false);
+                return [currentOperation, [operand1.type, firstOperandValue], [operand2.type, [operand2.value, memoryAddress]]];
             }
         }
-        return text;
+
+        return "Instruction could not be Decoded";
     }
 
     /*
@@ -2561,13 +2529,13 @@ export class CPUCore {
             this.logToLogger("Interrupted: " + InterruptNumbers[target.value]);
         }
 
-        const eflagsValue = DoubleWord.fromNumber(this.flags.content);
+        const eflagsValue = this.flags.content as DoubleWord;
         // Switch to kernel mode.
         this.flags.enterKernelMode();
         this.flags.clearInterrupt();
 
         // Switch to the interrupt stack
-        const stackPointer = DoubleWord.fromNumber(this.esp.content);
+        const stackPointer = this.esp.content;
         this.esp.content = DoubleWord.ZERO;
         
         // Write the user stack address to the interrupt STACK.
@@ -2579,7 +2547,7 @@ export class CPUCore {
         this.mmu.writeDoublewordTo(this.esp.content, eflagsValue, false);
   
         // Add the number of the interrupt handler to the interrupt tables base address, which is stored in the ITP register.
-        const interruptHandlerTableEntry: DoubleWord = DoubleWord.fromNumber(this.itp.content + target.value*4);
+        const interruptHandlerTableEntry: VirtualAddress = VirtualAddress.fromNumber(this.itp.content + target.value*4);
         // Load interrupt handler address
         const interruptHandler = this.mmu.readDoublewordFrom(interruptHandlerTableEntry, false);
         /*
@@ -2594,9 +2562,8 @@ export class CPUCore {
          * The instruction following the CALL instruction is located at EIP (currently pointing at
          * the CALL instruction) plus (12)_10 ((3)_10 * (4)_10 byte per instruction).
          */
-        const returnAddress: DoubleWord = DoubleWord.fromNumber(this.eip.content);
         // Write the return address to the STACK.
-        this.mmu.writeDoublewordTo(this.esp.content, returnAddress, false);
+        this.mmu.writeDoublewordTo(this.esp.content, this.eip.content, false);
         // Jump into subroutine at the interrupt handlers address.
         this.eip.content = interruptHandler;
     }
@@ -2774,24 +2741,13 @@ export class CPUCore {
      */
     private readRegister(operand: InstructionOperand): DoubleWord {
         if (operand.type === EncodedOperandTypes.REGISTER_DIRECT) {
-            return this.readRegisterDirect(operand.value);
+            return this.decodeReadableRegister(operand.value).content;
         } else if (operand.type === EncodedOperandTypes.REGISTER_INDIRECT) {
             const address: DoubleWord = this.decodeReadableRegister(operand.value).content;
             return this.mmu.readDoublewordFrom(address, false);        
         } else {
             throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
         }
-    }
-
-    /**
-     * This method reads a given doubleword sized binary value from the register defined by the given operand.
-     * @param operand The operand to extract the register from.
-     * @throws {ExceptionError} If an exception was generated
-     * @returns The binary value red from the register.
-     */
-    private readRegisterDirect(registerNumber: number): DoubleWord {
-        // Decode the register defined by the operand and return its value.
-        return this.decodeReadableRegister(registerNumber).content;
     }
 
     /**

@@ -3,7 +3,6 @@ import { DoubleWord } from "../types/binary/DoubleWord";
 import { ArithmeticLogicUnit } from "../main/simulator/execution_units/ArithmeticLogicUnit";
 import { RAM } from "../main/simulator/functional_units/RAM";
 import { CPUCore } from "../main/simulator/execution_units/CPUCore";
-import { DataSizes } from "../types/enumerations/DataSizes";
 import { DebugLogger } from "../main/simulator/DebugLogger";
 import { GUILogger } from "../main/simulator/GUILogger";
 
@@ -16,9 +15,9 @@ describe("Test ALU", () => {
 
     beforeAll(() => {
         debugLogger = new DebugLogger(500, 500);
-        guiLogger = new GUILogger(1000, 100, true);
-        cpu = new CPUCore(mainMemory, DataSizes.DOUBLEWORD, "./os_filesystem", debugLogger, guiLogger);
-        alu = new ArithmeticLogicUnit(cpu);
+        guiLogger = new GUILogger();
+        cpu = new CPUCore(mainMemory, "./os_filesystem", debugLogger, guiLogger);
+        alu = new ArithmeticLogicUnit(cpu.flags);
     });
 
     afterAll(() => {

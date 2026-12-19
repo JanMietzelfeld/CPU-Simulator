@@ -15,19 +15,19 @@ export abstract class AbstractBatchLogger {
     /**
      * This field stores the maximum size the buffer can grow to until it gets flushed automatically.
      */
-    private _maxBatchSize: number;
+    private readonly _maxBatchSize: number;
 
     /**
      * This field stores the time in milliseconds it takes until the _timer runs out.
      */
-    private _flushIntervalMs: number;
+    private readonly _flushIntervalMs: number;
 
     /**
      * This boolean is used to enable or disable debounce mode.
      * _debounceMode = true -> The timer gets reset on each incoming message, timer only flushes buffer when no log activity is present.
      * _debounceMode = false -> The log flushes either if the timer runs out or if the _myxBatchSize is reached.
      */
-    private _debounceMode: boolean;
+    private readonly _debounceMode: boolean;
 
     /**
      * This constructor creates an abstract batch logger.

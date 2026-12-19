@@ -13,8 +13,6 @@ export class Assembler {
 	public readonly languageDefinition: AssemblyLanguageDefinition;
  	public readonly pathToOSFilesystem: string
 
-	private readonly nopInstruction: DoubleWord[];
-
 	private encodingType: ProgramMetadata.InstructionEncodingType = ProgramMetadata.InstructionEncodingType.VARIABLE_SIZE_WITH_EMBEDDABLE_OPERANDS;
 	private metadata: ProgramMetadata = [] as ProgramMetadata;
 	private jumpLabels: Map<string, [number, number | null]> = new Map();
@@ -31,7 +29,6 @@ export class Assembler {
 	public constructor(pathToLanguageDefinition: string, pathToOSFilesystem: string) {
 		this.languageDefinition = JSON.parse(readFileSync(pathToLanguageDefinition, "utf-8"));
 		this.pathToOSFilesystem = pathToOSFilesystem;
-		this.nopInstruction = this.encodeLine(0, "NOP", 1) as DoubleWord[];
 	}
 
 	/**
