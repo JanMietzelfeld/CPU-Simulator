@@ -12,7 +12,7 @@ import { InterruptNumbers } from "../../../types/enumerations/InterruptNumbers";
 import { Timer } from "./Timer";
 import { DebugLogger } from "../DebugLogger";
 import { ExceptionError } from "../../../types/errors/ExceptionError";
-import { REGISTER_COUNT, RegisterNumbers } from "../../../types/enumerations/RegisterNumbers";
+import { ProtectedRegisters, REGISTER_COUNT, RegisterNumbers } from "../../../types/enumerations/RegisterNumbers";
 import { PeriodicTimer } from "./PeriodicTimer";
 import { PhysicalAddress } from "../../../types/binary/PhysicalAddress";
 import { OpCode } from "../../../types/enumerations/OpCode";
@@ -249,7 +249,7 @@ export class CPUCore {
             }
 
             // Failsafe to prevent infinite loop if no breakpoint exists
-            this.executedInstructionsInCurrentCycle += isInUserMode || this.debugKernel ? 1 : 0;
+            this.executedInstructionsInCurrentCycle += isInUserMode || this.debugKernel ? 1 : 1;
 
         } while(this.executedInstructionsInCurrentCycle < this.MAX_INSTRUCTIONS_PER_CYCLE);
 
@@ -1921,18 +1921,9 @@ export class CPUCore {
 
     public readRegister(registerNumer: RegisterNumbers, ignorePermissions: boolean = false): DoubleWord {
 
-        if (!ignorePermissions && registerNumer === RegisterNumbers.EIR) {
-            // Reading to the EIR register is not allowed.
-            throw new ExceptionError(InterruptNumbers.GENERAL_PROTECTION_FAULT);
-        }
-
         // Check if the decoded register is readable in user mode.
-        if (!ignorePermissions && this.flags.isInUserMode() && (
-            registerNumer === RegisterNumbers.EIP || 
-            registerNumer === RegisterNumbers.PTP || 
-            registerNumer === RegisterNumbers.NPTP || 
-            registerNumer === RegisterNumbers.VMPTR)) {
-            // Reading the EIP, PTP, NPTP or VMPTR register is only allowed in kernel mode.
+        if (!ignorePermissions && this.flags.isInUserMode() && ProtectedRegisters.has(registerNumer)) {
+            // Reading the EIP, EIR, ITP, PTP, NPTP or VMPTR register is only allowed in kernel mode.
             throw new ExceptionError(InterruptNumbers.GENERAL_PROTECTION_FAULT);
         }
 
@@ -1941,18 +1932,9 @@ export class CPUCore {
 
     public writeRegister(registerNumer: RegisterNumbers, value: DoubleWord, ignorePermissions: boolean = false): void {
 
-        if (!ignorePermissions && registerNumer === RegisterNumbers.EIR) {
-            // Writing to the EIR register is not allowed.
-            throw new ExceptionError(InterruptNumbers.GENERAL_PROTECTION_FAULT);
-        }
-
         // Check if the decoded register is writable in user mode.
-        if (!ignorePermissions && this.flags.isInUserMode() && (
-            registerNumer === RegisterNumbers.EIP || 
-            registerNumer === RegisterNumbers.PTP || 
-            registerNumer === RegisterNumbers.NPTP || 
-            registerNumer === RegisterNumbers.VMPTR)) {
-            // Writing to the EIP, PTP, NPTP or VMPTR register is only allowed in kernel mode.
+        if (!ignorePermissions && this.flags.isInUserMode() && ProtectedRegisters.has(registerNumer)) {
+            // Writing to the EIP, EIR, ITP PTP, NPTP or VMPTR register is only allowed in kernel mode.
             throw new ExceptionError(InterruptNumbers.GENERAL_PROTECTION_FAULT);
         }
         

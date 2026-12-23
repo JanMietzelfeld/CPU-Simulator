@@ -19,8 +19,8 @@ describe('Test Simulator', () => {
     console.timeEnd("Loading Program");
 
     simulator.core.MAX_INSTRUCTIONS_PER_CYCLE = Infinity;
-    simulator.core.debugKernel = true;
-    simulator.core.executionStepping = ProgramExecutionStepping.IRET;
+    simulator.core.debugKernel = false;
+    simulator.core.executionStepping = ProgramExecutionStepping.SINGLE;
 
     let startTime = performance.now();
 

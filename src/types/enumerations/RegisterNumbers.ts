@@ -15,4 +15,13 @@ export enum RegisterNumbers {
 	VMPTR = 0b00001010
 }
 
+export const ProtectedRegisters: ReadonlySet<RegisterNumbers> = new Set([
+    RegisterNumbers.EIP,
+    RegisterNumbers.EIR,
+    RegisterNumbers.ITP,
+    RegisterNumbers.PTP,
+    RegisterNumbers.NPTP,
+    RegisterNumbers.VMPTR
+]);
+
 export const REGISTER_COUNT = 11;
