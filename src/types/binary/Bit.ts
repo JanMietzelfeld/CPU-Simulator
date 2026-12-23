@@ -19,6 +19,6 @@ export namespace Bit {
      * @returns
      */
     export function invert(bit: Bit): Bit {
-        return (bit === 0 ? 1 : 0) as Bit;
+        return (bit ^ 1) as Bit;
     }
 }

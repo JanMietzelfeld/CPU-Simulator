@@ -63,8 +63,7 @@ export namespace PageTableEntryFlags {
 	 * @returns 
 	 */
 	export function setBit(flags: PageTableEntryFlags, index: PageTableEntryFlagsBitIndex, bit: Bit): PageTableEntryFlags {
-		const mask = 1 << (NUMBER_OF_BITS - 1 - index); 
-		return (bit === 0 ? flags & ~mask : flags | mask) as PageTableEntryFlags;
+		return ((flags & ~(1 << (NUMBER_OF_BITS - 1 - index))) | (bit << (NUMBER_OF_BITS - 1 - index))) as PageTableEntryFlags;
 	}
 
 	/**

@@ -102,8 +102,7 @@ export namespace Byte {
      * @returns 
      */
     export function setBit(byte: Byte, index: BitIndex, bit: Bit): Byte {
-        const mask = 1 << (NUMBER_OF_BITS - 1 - index); 
-        return (bit === 0 ? byte & ~mask : byte | mask) as Byte;
+		return ((byte & ~(1 << (NUMBER_OF_BITS - 1 - index))) | (bit << (NUMBER_OF_BITS - 1 - index))) as Byte;
     }
 
     /**

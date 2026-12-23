@@ -118,8 +118,7 @@ export namespace Word {
 	 * @returns 
 	 */
 	export function setBit(word: Word, index: BitIndex, bit: Bit): Word {
-		const mask = 1 << (NUMBER_OF_BITS - 1 - index); 
-		return (bit === 0 ? word & ~mask : word | mask) as Word;
+		return ((word & ~(1 << (NUMBER_OF_BITS - 1 - index))) | (bit << (NUMBER_OF_BITS - 1 - index))) as Word;
 	}
 
 	/**

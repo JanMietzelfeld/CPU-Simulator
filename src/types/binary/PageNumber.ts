@@ -35,7 +35,7 @@ export namespace PageNumber {
      * @returns
      */
     export function getPageTableIndex(pageNumber: PageNumber): number {
-        return pageNumber & (2**NUMBER_OF_BITS_PAGE_TABLE_INDEX - 1);
+        return pageNumber & ((1 << NUMBER_OF_BITS_PAGE_TABLE_INDEX) - 1);
     }
 
         /**
@@ -44,7 +44,7 @@ export namespace PageNumber {
      * @returns
      */
     export function getPageDirectoryIndex(pageNumber: PageNumber): number {
-        return (pageNumber >>> NUMBER_OF_BITS_PAGE_DIRECTORY_INDEX) & (2**NUMBER_OF_BITS_PAGE_DIRECTORY_INDEX - 1);
+        return (pageNumber >>> NUMBER_OF_BITS_PAGE_DIRECTORY_INDEX) & ((1 << NUMBER_OF_BITS_PAGE_DIRECTORY_INDEX) - 1);
     }
 
 }

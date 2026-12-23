@@ -140,8 +140,7 @@ export namespace DoubleWord {
 	 * @returns 
 	 */
 	export function setBit(doubleWord: DoubleWord, index: BitIndex, bit: Bit): DoubleWord {
-		const mask = 1 << (NUMBER_OF_BITS - 1 - index); 
-		return (bit === 0 ? doubleWord & ~mask : doubleWord | mask) >>> 0 as DoubleWord;
+		return ((doubleWord & ~(1 << (NUMBER_OF_BITS - 1 - index))) | (bit << (NUMBER_OF_BITS - 1 - index))) as DoubleWord;
 	}
 
 	/**
