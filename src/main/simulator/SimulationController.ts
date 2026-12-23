@@ -9,6 +9,7 @@ import { getMainWindow } from "../index";
 import { PhysicalAddress } from "../../types/binary/PhysicalAddress";
 import { GUILogger } from "./GUILogger";
 import { ProgramMetadata } from "../../types/enumerations/ProgramMetadata";
+import { RegisterNumbers } from "../../types/enumerations/RegisterNumbers";
 
 /**
  * The main logic of the simulator. Trough this class, the CPU cores and execution is controlled.
@@ -133,8 +134,7 @@ export class SimulationController {
         const uninitializeDataSegmentLength = ProgramMetadata.getUninitializedDataSegmentSize(metatdata); //header position for data size
         this.loadSegment(0, uninitializeDataSegmentLength, uninitializeDataSegmentStartAddress, Buffer.alloc(uninitializeDataSegmentLength));
         
-        this.core.eip.content = codeStartAddress;
-
+        this.core.writeRegister(RegisterNumbers.EIP ,codeStartAddress, true);
 
         if (!existsSync(this.pathToOSFilesystem + "/os/bin/init.bin"))
         {

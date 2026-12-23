@@ -104,14 +104,14 @@ export function disassemble(program: DoubleWord[],
             case EncodedOperandTypes.REGISTER_DIRECT:
             case EncodedOperandTypes.REGISTER_INDIRECT:
                 decodedFirstOperand = new InstructionOperand(
-                    decodedFirstOperandType as DecodedOperandTypes,
+                    DecodedOperandTypes.fromEncodedOperandTypes(decodedFirstOperandType),
                     DoubleWord.fromNumber(DoubleWord.getThirdByte(operationHeader))
                 );
                 break;
             case EncodedOperandTypes.MEMORY_ADDRESS:
             case EncodedOperandTypes.IMMEDIATE:
                 decodedFirstOperand = new InstructionOperand(
-                    decodedFirstOperandType,
+                    DecodedOperandTypes.fromEncodedOperandTypes(decodedFirstOperandType),
                     program[i+1]
                 );
                 i++;
@@ -123,7 +123,7 @@ export function disassemble(program: DoubleWord[],
             case EncodedOperandTypes.EXTERNAL_REGISTER_INDIRECT:
                 decodedFirstOperandType ^= 0b1000; 
                 decodedFirstOperand = new InstructionOperand(
-                    decodedFirstOperandType as DecodedOperandTypes,
+                    DecodedOperandTypes.fromEncodedOperandTypes(decodedFirstOperandType),
                     program[i+1]
                 );
                 i++;
@@ -152,14 +152,14 @@ export function disassemble(program: DoubleWord[],
             case EncodedOperandTypes.REGISTER_DIRECT:
             case EncodedOperandTypes.REGISTER_INDIRECT:
                 decodedSecondOperand = new InstructionOperand(
-                    decodedSecondOperandType as DecodedOperandTypes,
+                    DecodedOperandTypes.fromEncodedOperandTypes(decodedSecondOperandType),
                     DoubleWord.fromNumber(DoubleWord.getFourthByte(operationHeader))
                 );
                 break;
             case EncodedOperandTypes.MEMORY_ADDRESS:
             case EncodedOperandTypes.IMMEDIATE:
                 decodedSecondOperand = new InstructionOperand(
-                    decodedSecondOperandType,
+                    DecodedOperandTypes.fromEncodedOperandTypes(decodedSecondOperandType),
                     program[i+1]
                 );
                 i++;
@@ -171,7 +171,7 @@ export function disassemble(program: DoubleWord[],
             case EncodedOperandTypes.EXTERNAL_REGISTER_INDIRECT:
                 decodedSecondOperandType ^= 0b1000; 
                 decodedSecondOperand = new InstructionOperand(
-                    decodedSecondOperandType as DecodedOperandTypes,
+                    DecodedOperandTypes.fromEncodedOperandTypes(decodedSecondOperandType),
                     program[i+1]
                 );
                 i++;
@@ -299,14 +299,14 @@ export function disassembleIfPossble(program: DoubleWord[]): [string, number][] 
             case EncodedOperandTypes.REGISTER_DIRECT:
             case EncodedOperandTypes.REGISTER_INDIRECT:
                 decodedFirstOperand = new InstructionOperand(
-                    decodedFirstOperandType as DecodedOperandTypes,
+                    DecodedOperandTypes.fromEncodedOperandTypes(decodedFirstOperandType),
                     DoubleWord.fromNumber(DoubleWord.getThirdByte(operationHeader))
                 );
                 break;
             case EncodedOperandTypes.MEMORY_ADDRESS:
             case EncodedOperandTypes.IMMEDIATE:
                 decodedFirstOperand = new InstructionOperand(
-                    decodedFirstOperandType,
+                    DecodedOperandTypes.fromEncodedOperandTypes(decodedFirstOperandType),
                     program[instructionLenght+i]
                 );
                 instructionLenght++;
@@ -315,7 +315,7 @@ export function disassembleIfPossble(program: DoubleWord[]): [string, number][] 
             case EncodedOperandTypes.EXTERNAL_REGISTER_INDIRECT:
                 decodedFirstOperandType ^= 0b1000; 
                 decodedFirstOperand = new InstructionOperand(
-                    decodedFirstOperandType as DecodedOperandTypes,
+                    DecodedOperandTypes.fromEncodedOperandTypes(decodedFirstOperandType),
                     program[instructionLenght+i]
                 );
                 instructionLenght++;
@@ -340,14 +340,14 @@ export function disassembleIfPossble(program: DoubleWord[]): [string, number][] 
             case EncodedOperandTypes.REGISTER_DIRECT:
             case EncodedOperandTypes.REGISTER_INDIRECT:
                 decodedSecondOperand = new InstructionOperand(
-                    decodedSecondOperandType as DecodedOperandTypes,
+                    DecodedOperandTypes.fromEncodedOperandTypes(decodedSecondOperandType),
                     DoubleWord.fromNumber(DoubleWord.getFourthByte(operationHeader))
                 );
                 break;
             case EncodedOperandTypes.MEMORY_ADDRESS:
             case EncodedOperandTypes.IMMEDIATE:
                 decodedSecondOperand = new InstructionOperand(
-                    decodedSecondOperandType,
+                    DecodedOperandTypes.fromEncodedOperandTypes(decodedSecondOperandType),
                     program[instructionLenght+i]
                 );
                 instructionLenght++;
@@ -356,7 +356,7 @@ export function disassembleIfPossble(program: DoubleWord[]): [string, number][] 
             case EncodedOperandTypes.EXTERNAL_REGISTER_INDIRECT:
                 decodedSecondOperandType ^= 0b1000; 
                 decodedSecondOperand = new InstructionOperand(
-                    decodedSecondOperandType as DecodedOperandTypes,
+                    DecodedOperandTypes.fromEncodedOperandTypes(decodedSecondOperandType),
                     program[instructionLenght+i]
                 );
                 instructionLenght++;

@@ -1,7 +1,6 @@
 import { getMainWindow } from "..";
 import { DoubleWord } from "../../types/binary/DoubleWord";
 import { DecodedOperandTypes } from "../../types/enumerations/DecodedOperandTypes";
-import { EncodedOperandTypes } from "../../types/enumerations/EncodedOperandTypes";
 import { OpCode } from "../../types/enumerations/OpCode";
 import { MAX_LOG_LINES } from "../../types/enumerations/ProgramExecutionStepping";
 import { RegisterNumbers } from "../../types/enumerations/RegisterNumbers";
@@ -24,7 +23,7 @@ export class GUILogger {
     private _size = 0;
 
     public constructor() {
-        this._buffer = new Array<string>(MAX_LOG_LINES);
+        this._buffer = new Array<BinaryIntructionLog>(MAX_LOG_LINES);
     }
 
     /**
@@ -108,16 +107,16 @@ export class GUILogger {
         const operand1 = instruction[1]!;
 
         if (instruction[2] === null) {
-            if (operand1[0] === EncodedOperandTypes.IMMEDIATE) {
+            if (operand1[0] === DecodedOperandTypes.IMMEDIATE) {
                 return currentOperation + " 0x" + operand1[1].toString(16);
             }  
-            if (operand1[0] === EncodedOperandTypes.REGISTER_DIRECT) {
+            if (operand1[0] === DecodedOperandTypes.REGISTER_DIRECT) {
                 return currentOperation + " %" + RegisterNumbers[(operand1[1] as [DoubleWord, DoubleWord])[0]] + " (0x" + (operand1[1] as [DoubleWord, DoubleWord])[1].toString(16) + ")";
             }
-            if (operand1[0] === EncodedOperandTypes.REGISTER_INDIRECT) {
+            if (operand1[0] === DecodedOperandTypes.REGISTER_INDIRECT) {
                 return currentOperation + " *%" + RegisterNumbers[(operand1[1] as [DoubleWord, DoubleWord, DoubleWord])[0]] + " (*0x" + (operand1[1] as [DoubleWord, DoubleWord, DoubleWord])[1].toString(16) + ")" + " (0x" + (operand1[1] as [DoubleWord, DoubleWord, DoubleWord])[2].toString(16) + ")";
             }
-            if (operand1[0] === EncodedOperandTypes.MEMORY_ADDRESS) {
+            if (operand1[0] === DecodedOperandTypes.MEMORY_ADDRESS) {
                 return currentOperation + " @0x" + (operand1[1] as [DoubleWord, DoubleWord])[0].toString(16) + " ($0x" + (operand1[1] as [DoubleWord, DoubleWord])[1].toString(16) + ")";
             }
         } else {
@@ -125,13 +124,13 @@ export class GUILogger {
 
             let text = currentOperation + " 0x" + operand1[1].toString(16);
 
-            if (operand2[0] === EncodedOperandTypes.IMMEDIATE) {
+            if (operand2[0] === DecodedOperandTypes.IMMEDIATE) {
                 text += ", 0x" + operand2[1].toString(16);
-            } else if (operand2[0] === EncodedOperandTypes.REGISTER_DIRECT) {
+            } else if (operand2[0] === DecodedOperandTypes.REGISTER_DIRECT) {
                 text += ", %" + RegisterNumbers[(operand2[1] as [DoubleWord, DoubleWord])[0]] + " (0x" + (operand2[1] as [DoubleWord, DoubleWord])[1].toString(16) + ")";
-            } else if (operand2[0] === EncodedOperandTypes.REGISTER_INDIRECT) {
+            } else if (operand2[0] === DecodedOperandTypes.REGISTER_INDIRECT) {
                 text += ", *%" + RegisterNumbers[(operand2[1] as [DoubleWord, DoubleWord, DoubleWord])[0]] + " (*0x" + (operand2[1] as [DoubleWord, DoubleWord, DoubleWord])[1].toString(16) + ")" + " (0x" + (operand2[1] as [DoubleWord, DoubleWord, DoubleWord])[2].toString(16) + ")";
-            } else if (operand2[0] === EncodedOperandTypes.MEMORY_ADDRESS) {
+            } else if (operand2[0] === DecodedOperandTypes.MEMORY_ADDRESS) {
                 text += ", @0x" + (operand2[1] as [DoubleWord, DoubleWord])[0].toString(16) + ")" + " (0x" + (operand2[1] as [DoubleWord, DoubleWord])[1].toString(16) + ")";
             }
 

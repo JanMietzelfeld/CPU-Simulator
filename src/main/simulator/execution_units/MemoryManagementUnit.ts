@@ -11,6 +11,7 @@ import { PhysicalAddress } from "../../../types/binary/PhysicalAddress";
 import { PageTableEntry } from "../../../types/binary/PageTableEntry";
 import { FrameNumber } from "../../../types/binary/FrameNumber";
 import { RAM } from "../functional_units/RAM";
+import { RegisterNumbers } from "../../../types/enumerations/RegisterNumbers";
 
 interface MemoryMapEntry {
     pageTableId: number;
@@ -191,7 +192,7 @@ export class MemoryManagementUnit {
         }
 
         if (pageTableEntry === undefined) {
-            pageTableEntryPhysicalAddress = this.findPageTableEntryPhysicalAddress(virtualAddress);
+            pageTableEntryPhysicalAddress = this.findPageTableEntryPhysicalAddress(virtualAddress, pageNumber);
             pageTableEntry = this._ram.readDoublewordFrom(pageTableEntryPhysicalAddress) as PageTableEntry;
         }
 
@@ -225,7 +226,7 @@ export class MemoryManagementUnit {
             pageTableEntryFlags = PageTableEntryFlags.setChangedFlagBit(pageTableEntryFlags, 1);
             pageTableEntry = PageTableEntry.fromFlagAndFrameNumber(pageTableEntryFlags, PageTableEntry.getFrameNumber(pageTableEntry));
             // Update flag bits of page table entry in memory as well.
-            this._ram.writeDoubleWordTo(pageTableEntryPhysicalAddress ?? this.findPageTableEntryPhysicalAddress(virtualAddress), pageTableEntry);
+            this._ram.writeDoubleWordTo(pageTableEntryPhysicalAddress ?? this.findPageTableEntryPhysicalAddress(virtualAddress, pageNumber), pageTableEntry);
             updatedPageTable = true;
         }
 
@@ -244,18 +245,16 @@ export class MemoryManagementUnit {
      * If the page directory entry is empty, meaning the L2 page table, which contains the wanted entry, is not mapped, then a page fault is thrown.
      * Once the L2 page table is located the physical address of the entry in the L2 page table is calculated and returned.
      * @param virtualAddress The virtual address of the wanted page table entry physical address.
+     * @param pageNumber The page number for the virtual address.
      * @returns The physical address of the wanted L2 page table entry.
      */
-    private findPageTableEntryPhysicalAddress(virtualAddress: VirtualAddress): PhysicalAddress {
-        const pageNumber = PageNumber.fromVirtualAddress(virtualAddress);
+    private findPageTableEntryPhysicalAddress(virtualAddress: VirtualAddress, pageNumber: PageNumber): PhysicalAddress {
         const pageDirectoryIndex: number = PageNumber.getPageDirectoryIndex(pageNumber);
 
-        const pageDirectoryEntryPhysical: PhysicalAddress = PhysicalAddress.fromNumber(this._cpu.ptp.content + pageDirectoryIndex * 4);
+        const pageDirectoryEntryPhysical: PhysicalAddress = PhysicalAddress.fromNumber(this._cpu.readRegister(RegisterNumbers.PTP, true) + pageDirectoryIndex * 4);
         const pageDirectoryEntry: PageTableEntry = this._ram.readDoublewordFrom(pageDirectoryEntryPhysical) as PageTableEntry;
 
-        const pageDirectoryEntryFlags: PageTableEntryFlags = PageTableEntry.getFlags(pageDirectoryEntry);
-
-        if (!PageTableEntryFlags.isPresent(pageDirectoryEntryFlags)) {
+        if (!PageTableEntryFlags.isPresent(PageTableEntry.getFlags(pageDirectoryEntry))) {
             this.pageFaultAddress = virtualAddress;
             throw new ExceptionError(InterruptNumbers.PAGE_FAULT);
         }

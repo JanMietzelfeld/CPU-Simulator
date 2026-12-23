@@ -1,12 +1,11 @@
 import { Bit } from "../../../types/binary/Bit";
 import { Byte } from "../../../types/binary/Byte";
-import { Register } from "./Register";
 
 /**
  * This class represents the status register of a CPU core.
  * @author Erik Burmester <erik.burmester@nextbeam.net>
  */
-export class FLAGS extends Register<Byte> {
+export class FLAGS {
     // Positions of the flag bits in the status register from MSB (starting at index 0) to LSB.
     private static POS_CPL_MSB_BIT: Byte.BitIndex = 0;
     private static POS_CPL_LSB_BIT: Byte.BitIndex = 1;
@@ -18,10 +17,30 @@ export class FLAGS extends Register<Byte> {
     private static POS_PARITY_BIT: Byte.BitIndex = 7;
 
     /**
+     * The registers _content.
+     */
+    protected _content: Byte = Byte.ZERO;
+
+    /**
      * This method constructs an instance.
      */
     public constructor() {
-        super("FLAGS", Byte.fromNumber(0b11000000));
+        this.enterUserMode();
+    }
+
+    /**
+     * Accessor for retrieving a copy of the current registers _content.
+     * @returns A copy of the current registers _content.
+     */
+    public get content(): Byte {
+        return this._content;
+    }    
+
+    /**
+     * Accessor for setting a new value as registers _content.
+     */
+    public set content(newValue: Byte) {
+        this._content = newValue;
     }
 
     /**

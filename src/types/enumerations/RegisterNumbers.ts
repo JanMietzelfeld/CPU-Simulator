@@ -11,7 +11,8 @@ export enum RegisterNumbers {
 	ESP =   0b00000110,
 	ITP =   0b00000111,
 	PTP =   0b00001000,
-    FLAGS = 0b00001001,
-	NPTP =  0b00001010,
-	VMPTR = 0b00001011
+	NPTP =  0b00001001,
+	VMPTR = 0b00001010
 }
+
+export const REGISTER_COUNT = 11;

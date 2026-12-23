@@ -1,32 +1,28 @@
 import { FLAGS as FLAGS } from "../functional_units/FLAGS";
 import { RAM } from "../functional_units/RAM";
-import { GeneralPurposeRegister } from "../functional_units/GeneralPurposeRegister";
 import { MemoryManagementUnit } from "./MemoryManagementUnit";
 import { DoubleWord } from "../../../types/binary/DoubleWord";
 import { ArithmeticLogicUnit } from "./ArithmeticLogicUnit";
-import { InstructionRegister } from "../functional_units/InstructionRegister";
-import { PointerRegister } from "../functional_units/PointerRegister";
 import { InstructionOperand } from "../../../types/binary/InstructionOperand";
 import { Instruction } from "../../../types/binary/Instruction";
 import { Byte } from "../../../types/binary/Byte";
-import { Register } from "../functional_units/Register";
 import { DevOperations } from "../../../types/enumerations/DevOperations";
 import { PassthroughFilesystem } from "../os/PassthroughFilesystem";
 import { InterruptNumbers } from "../../../types/enumerations/InterruptNumbers";
 import { Timer } from "./Timer";
 import { DebugLogger } from "../DebugLogger";
 import { ExceptionError } from "../../../types/errors/ExceptionError";
-import { RegisterNumbers } from "../../../types/enumerations/RegisterNumbers";
+import { REGISTER_COUNT, RegisterNumbers } from "../../../types/enumerations/RegisterNumbers";
 import { PeriodicTimer } from "./PeriodicTimer";
 import { PhysicalAddress } from "../../../types/binary/PhysicalAddress";
 import { OpCode } from "../../../types/enumerations/OpCode";
 import { DecodedOperandTypes } from "../../../types/enumerations/DecodedOperandTypes";
-import { EncodedOperandTypes } from "../../../types/enumerations/EncodedOperandTypes";
 import { VirtualAddress } from "../../../types/binary/VirtualAddress";
 import { Bit } from "../../../types/binary/Bit";
 import { ProgramExecutionStepping } from "../../../types/enumerations/ProgramExecutionStepping";
 import { BinaryIntructionLog, GUILogger } from "../GUILogger";
 import { BreakpointError } from "../../../types/errors/BreakpointError";
+import { EncodedOperandTypes } from "../../../types/enumerations/EncodedOperandTypes";
 
 export enum RunStatus {
     Running,
@@ -43,82 +39,13 @@ export class CPUCore {
      */
     private _virtualizationEnabled: boolean;
 
-    /**
-     * First general purpose register: can be used for storing all kinds of "datatypes".
-     * @readonly
-     */
-    public readonly eax: GeneralPurposeRegister;
-    
-    /**
-     * Second general purpose register: can be used for storing all kinds of "datatypes".
-     * @readonly
-     */
-    public readonly ebx: GeneralPurposeRegister;
+    private readonly registers = new Uint32Array(REGISTER_COUNT);
 
-    /**
-     * Third general purpose register: can be used for storing all kinds of "datatypes".
-     * @readonly
-     */
-    public readonly ecx: GeneralPurposeRegister;
-
-    /**
-     * Fourth general purpose register: can be used for storing all kinds of "datatypes".
-     * @readonly
-     */
-    public readonly edx: GeneralPurposeRegister;
-    
-    /**
-     * Instruction pointer: stores the virtual/physical address of the currently executed instruction.
-     * @readonly
-     */
-    public readonly eip: PointerRegister;
-
-    /**
+        /**
      * Status register: stores some important status information.
      * @readonly
      */
     public readonly flags: FLAGS;
-
-    /**
-     * Instruction register: contains the currently executed instruction.
-     * @readonly
-     */
-    public readonly eir: InstructionRegister;
-
-    /**
-     * Nested Page Table Pointer: contains the start address of a structure containing the Page Table of the host OS.
-     * @readonly
-     */
-    public readonly nptp: PointerRegister;
-
-    /**
-     * Virtual Machine Pointer: containts the start address of a structure containing an Virtual Machine Control Block (VMCB).
-     * @readonly
-     */
-    public readonly vmtpr: PointerRegister;
-
-    /**
-     * Stack Pointer: contains the currently lowes address of the stack. Always points to its end.
-     * @readonly
-     */
-    public readonly esp: PointerRegister;
-
-    /**
-     * Interrupt Table Pointer: containts the start address of a structure containing start addresses of interrupt handlers.
-     * @readonly
-     */
-    public readonly itp: PointerRegister;
-
-    /**
-     * Guest Page Table Pointer: contains the start address of a structure containing the Page Table of the guest OS.
-     */
-    public gptp: PointerRegister | null;
-
-    /**
-     * Page Table Pointer: contains the tart address of a structure containing the Page Table of the OS, when virtualization is disabled.
-     * @readonly
-     */
-    public readonly ptp: PointerRegister;
 
     /**
      * An execution unit which converts virtual memory address to phyiscal memory address if memory virtualization is enbaled.
@@ -137,7 +64,7 @@ export class CPUCore {
     /**
      *  The binary encoded type of the currently executed instruction.
      */
-    private readonly _decodedInstruction: Instruction = new Instruction(OpCode.ADD, null, null);
+    private readonly _decodedInstruction: Instruction = new Instruction(OpCode.NOP, new InstructionOperand(), new InstructionOperand());
     
     public readonly fs: PassthroughFilesystem;
 
@@ -145,9 +72,6 @@ export class CPUCore {
     public readonly periodicTimer: PeriodicTimer;
 
     public readonly mainMemory: RAM;
-
-    private readonly firstOperandInstructionValue: InstructionOperand = new InstructionOperand();
-    private readonly secondOperandInstructionValue: InstructionOperand = new InstructionOperand();
 
     /**
      * This field stores a DebugLogger instance to log to the typescript console.
@@ -178,17 +102,13 @@ export class CPUCore {
     /**
      * This record is used as lookup to determine if an OpCode is a breakpoint in the defined program stepping mode.
      */
-    private readonly _haltConditions: Record<ProgramExecutionStepping, Set<OpCode> | undefined> = {
-        [ProgramExecutionStepping.SINGLE]: undefined,
+    private readonly _haltConditions: Partial<Record<ProgramExecutionStepping, ReadonlySet<OpCode> | undefined>> = {
         [ProgramExecutionStepping.CALL]: new Set([OpCode.CALL]),
         [ProgramExecutionStepping.RET]: new Set([OpCode.RET]),
         [ProgramExecutionStepping.IRET]: new Set([OpCode.IRET]),
         [ProgramExecutionStepping.JMP]: new Set([OpCode.JA,OpCode.JAE,OpCode.JB,OpCode.JBE,OpCode.JE,
             OpCode.JG,OpCode.JGE,OpCode.JL,OpCode.JLE,OpCode.JMP,OpCode.JNE,OpCode.JNZ,OpCode.JZ]),
         [ProgramExecutionStepping.INT]: new Set([OpCode.INT]),
-        [ProgramExecutionStepping.TLB_CHANGE]: undefined,
-        [ProgramExecutionStepping.PROCESS_EXIT]: undefined,
-        [ProgramExecutionStepping.BREAKPOINT]: undefined,
     };
 
     /**
@@ -215,19 +135,7 @@ export class CPUCore {
      */
     public constructor(mainMemory: RAM, pathToOSFilesystem: string, debugLogger: DebugLogger, guiLogger: GUILogger) {
         this._virtualizationEnabled = false;
-        this.eax = new GeneralPurposeRegister("EAX");
-        this.ebx = new GeneralPurposeRegister("EBX");
-        this.ecx = new GeneralPurposeRegister("ECX");
-        this.edx = new GeneralPurposeRegister("EDX");
-        this.eip = new PointerRegister("EIP");
         this.flags = new FLAGS();
-        this.eir = new InstructionRegister();
-        this.nptp = new PointerRegister("NPTP");
-        this.vmtpr = new PointerRegister("VMPTR");
-        this.esp = new PointerRegister("ESP");
-        this.itp = new PointerRegister("ITP");
-        this.ptp = new PointerRegister("PTP");
-        this.gptp = null;
         this.alu = new ArithmeticLogicUnit(this.flags);
         this.mainMemory = mainMemory;
         this.mmu = new MemoryManagementUnit(this);
@@ -247,7 +155,6 @@ export class CPUCore {
      */
     public enableVirtualization() {
         this._virtualizationEnabled = true;
-        this.gptp = new PointerRegister("GPTP");
         return;
     }
 
@@ -257,7 +164,6 @@ export class CPUCore {
      */
     public disableVirtualization() {
         this._virtualizationEnabled = false;
-        this.gptp = null;
         return;
     }
 
@@ -343,7 +249,7 @@ export class CPUCore {
             }
 
             // Failsafe to prevent infinite loop if no breakpoint exists
-            this.executedInstructionsInCurrentCycle += isInUserMode || this.debugKernel ? 1 : 0 
+            this.executedInstructionsInCurrentCycle += isInUserMode || this.debugKernel ? 1 : 0;
 
         } while(this.executedInstructionsInCurrentCycle < this.MAX_INSTRUCTIONS_PER_CYCLE);
 
@@ -370,18 +276,20 @@ export class CPUCore {
             throw new BreakpointError();
         }
 
-        const returnValue = this.eip.content;
+        const returnValue = this.registers[RegisterNumbers.EIP] as DoubleWord;
 
         this.int(new InstructionOperand(
-            EncodedOperandTypes.IMMEDIATE,
+            DecodedOperandTypes.IMMEDIATE,
             DoubleWord.fromNumber(number)
         ));
 
         this._runStatus = RunStatus.Running;
 
+        let esp = this.registers[RegisterNumbers.ESP] as DoubleWord;
+
         //Make sure the current instruction is re-executed
         // Overwrite the return address on the STACK.
-        this.mmu.writeDoublewordTo(this.esp.content, returnValue, false);
+        this.mmu.writeDoublewordTo(esp as VirtualAddress, returnValue, false);
 
         if (number === InterruptNumbers.PAGE_FAULT) {
 
@@ -390,8 +298,9 @@ export class CPUCore {
                 throw new Error("Page Fault happent but the MMU did not provide the address that failed");
             }
             // Write the "bad" address onto the interrupt STACK.
-            this.esp.content = DoubleWord.fromNumber(this.esp.content - 4);
-            this.mmu.writeDoublewordTo(this.esp.content, this.mmu.pageFaultAddress, false);
+            esp = DoubleWord.fromNumber(esp - 4);
+            this.registers[RegisterNumbers.ESP] = esp;
+            this.mmu.writeDoublewordTo(esp, this.mmu.pageFaultAddress, false);
             this.mmu.pageFaultAddress = undefined;
         }
     }
@@ -402,9 +311,10 @@ export class CPUCore {
      * The command pointer always points to the instruction to be executed.
      */
     private fetch(): void {
-        this._currentPhysicalAddress = this.mmu.translate(this.eip.content, false, true);
-        this.eir.content = this.mainMemory.readDoublewordFrom(this._currentPhysicalAddress);
-        this.eip.content = DoubleWord.fromNumber(this.eip.content + 4);
+        const eip = this.registers[RegisterNumbers.EIP] as DoubleWord;
+        this._currentPhysicalAddress = this.mmu.translate(eip as VirtualAddress, false, true);
+        this.registers[RegisterNumbers.EIR] = this.mainMemory.readDoublewordFrom(this._currentPhysicalAddress);
+        this.registers[RegisterNumbers.EIP] = DoubleWord.fromNumber(eip + 4);
     }
 
     /**
@@ -412,7 +322,8 @@ export class CPUCore {
      */
     private decode(): void {
         // Split instruction into its components.
-        const encodedOpCode: Byte =  DoubleWord.getFirstByte(this.eir.content);
+        const eir = this.registers[RegisterNumbers.EIR] as DoubleWord;
+        const encodedOpCode: Byte =  DoubleWord.getFirstByte(eir);
         
         if (!(encodedOpCode in OpCode)) {
             this._runStatus = RunStatus.Running;
@@ -420,11 +331,8 @@ export class CPUCore {
         }
 
         // Decode instruction type.
-
-        const decodedOpCode: OpCode = encodedOpCode as OpCode;
-
-        const encodedFirstOperandType: number =  DoubleWord.getBitRange(this.eir.content, 8, 12);
-        const encodedSecondOperandType: number =  DoubleWord.getBitRange(this.eir.content, 12, 16);
+        const encodedFirstOperandType: number =  DoubleWord.getBitRange(eir, 8, 12);
+        const encodedSecondOperandType: number =  DoubleWord.getBitRange(eir, 12, 16);
 
         // Decode type of first operand.
 
@@ -432,8 +340,6 @@ export class CPUCore {
             this._runStatus = RunStatus.Running;
             throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
         }
-
-        let decodedFirstOperandType: EncodedOperandTypes = encodedFirstOperandType as EncodedOperandTypes;
    
         // Decode type of second operand.
 
@@ -441,133 +347,94 @@ export class CPUCore {
             this._runStatus = RunStatus.Running;
             throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
         }
-
-        let decodedSecondOperandType: EncodedOperandTypes = encodedSecondOperandType as EncodedOperandTypes;
    
-        const resetPointer = DoubleWord.fromNumber(this.eip.content - 4);
-
-        let decodedFirstOperand: InstructionOperand | null;
-        let decodedSecondOperand: InstructionOperand | null;
-
-        switch (decodedFirstOperandType) {
-            case EncodedOperandTypes.PADDING:
-                decodedFirstOperandType ^= 0b1000; 
-                this.eip.content = DoubleWord.fromNumber(this.eip.content + 4);
-                // fallthrough
-            case EncodedOperandTypes.NO:
-                decodedFirstOperand = null;
-                break;
-            case EncodedOperandTypes.EMBEDDED_IMMEDIATE:
-            case EncodedOperandTypes.EMBEDDED_MEMORY_ADDRESS:
-                decodedFirstOperandType ^= 0b1000; 
-                // fallthrough
-            case EncodedOperandTypes.REGISTER_DIRECT:
-            case EncodedOperandTypes.REGISTER_INDIRECT:
-                this.firstOperandInstructionValue.type = decodedFirstOperandType as DecodedOperandTypes;
-                this.firstOperandInstructionValue.value = DoubleWord.getThirdByte(this.eir.content) as DoubleWord;
-                decodedFirstOperand = this.firstOperandInstructionValue;
-                break;
-            case EncodedOperandTypes.MEMORY_ADDRESS:
-            case EncodedOperandTypes.IMMEDIATE:
-                this.firstOperandInstructionValue.type = decodedFirstOperandType as DecodedOperandTypes;
-                this.firstOperandInstructionValue.value = this.mmu.readDoublewordFrom(this.eip.content, true);
-                decodedFirstOperand = this.firstOperandInstructionValue;
-                this.eip.content = DoubleWord.fromNumber(this.eip.content + 4);
-                break;
-            case EncodedOperandTypes.EXTERNAL_REGISTER_DIRECT:
-            case EncodedOperandTypes.EXTERNAL_REGISTER_INDIRECT:
-                decodedFirstOperandType ^= 0b1000; 
-                this.firstOperandInstructionValue.type = decodedFirstOperandType as DecodedOperandTypes;
-                this.firstOperandInstructionValue.value = this.mmu.readDoublewordFrom(this.eip.content, true);
-                decodedFirstOperand = this.firstOperandInstructionValue;
-                this.eip.content = DoubleWord.fromNumber(this.eip.content + 4);
-                break;
-            default:
-                decodedFirstOperand = null;
-                break;
-        }
-
-        switch (decodedSecondOperandType) {
-            case EncodedOperandTypes.PADDING:
-                decodedSecondOperandType ^= 0b1000; 
-                this.eip.content = DoubleWord.fromNumber(this.eip.content + 4);
-                // fallthrough
-            case EncodedOperandTypes.NO:
-                decodedSecondOperand = null;
-                break;
-            case EncodedOperandTypes.EMBEDDED_IMMEDIATE:
-            case EncodedOperandTypes.EMBEDDED_MEMORY_ADDRESS:
-                decodedSecondOperandType ^= 0b1000; 
-                // fallthrough
-            case EncodedOperandTypes.REGISTER_DIRECT:
-            case EncodedOperandTypes.REGISTER_INDIRECT:
-                this.secondOperandInstructionValue.type = decodedSecondOperandType as DecodedOperandTypes;
-                this.secondOperandInstructionValue.value = DoubleWord.getFourthByte(this.eir.content) as DoubleWord;
-                decodedSecondOperand = this.secondOperandInstructionValue;
-                break;
-            case EncodedOperandTypes.MEMORY_ADDRESS:
-            case EncodedOperandTypes.IMMEDIATE:
-                this.secondOperandInstructionValue.type = decodedSecondOperandType as DecodedOperandTypes;
-                this.secondOperandInstructionValue.value = this.mmu.readDoublewordFrom(this.eip.content, true);
-                decodedSecondOperand = this.secondOperandInstructionValue;
-                this.eip.content = DoubleWord.fromNumber(this.eip.content + 4);
-                break;
-            case EncodedOperandTypes.EXTERNAL_REGISTER_DIRECT:
-            case EncodedOperandTypes.EXTERNAL_REGISTER_INDIRECT:
-                decodedSecondOperandType ^= 0b1000; 
-                this.secondOperandInstructionValue.type = decodedSecondOperandType as DecodedOperandTypes;
-                this.secondOperandInstructionValue.value = this.mmu.readDoublewordFrom(this.eip.content, true);
-                decodedSecondOperand = this.secondOperandInstructionValue;
-                this.eip.content = DoubleWord.fromNumber(this.eip.content + 4);
-                break;
-            default:
-                decodedSecondOperand = null;
-                break;
-        }
+        let eip = this.registers[RegisterNumbers.EIP] as DoubleWord;
+        const resetPointer = DoubleWord.fromNumber(eip - 4);
 
         // Set decoded operand values on decoded instruction.
-        this._decodedInstruction.instruction = decodedOpCode;
-        this._decodedInstruction.operand1 = decodedFirstOperand;
-        this._decodedInstruction.operand2 = decodedSecondOperand;
+        this._decodedInstruction.instruction = encodedOpCode as OpCode;
+        this._decodedInstruction.operand1.type = 
+            DecodedOperandTypes.fromEncodedOperandTypes(encodedFirstOperandType as EncodedOperandTypes);
+        this._decodedInstruction.operand2.type = 
+            DecodedOperandTypes.fromEncodedOperandTypes(encodedSecondOperandType as EncodedOperandTypes);
 
+        switch (encodedFirstOperandType as EncodedOperandTypes) {
+            case EncodedOperandTypes.PADDING:
+                eip = DoubleWord.fromNumber(eip + 4);
+                break;
+            case EncodedOperandTypes.IMMEDIATE:
+            case EncodedOperandTypes.EXTERNAL_REGISTER_DIRECT:
+            case EncodedOperandTypes.EXTERNAL_REGISTER_INDIRECT:
+            case EncodedOperandTypes.MEMORY_ADDRESS:
+                this._decodedInstruction.operand1.value = this.mmu.readDoublewordFrom(eip, true);
+                eip = DoubleWord.fromNumber(eip + 4);
+                break;
+            case EncodedOperandTypes.REGISTER_DIRECT:
+            case EncodedOperandTypes.REGISTER_INDIRECT:
+            case EncodedOperandTypes.EMBEDDED_IMMEDIATE:
+            case EncodedOperandTypes.EMBEDDED_MEMORY_ADDRESS:
+                this._decodedInstruction.operand1.value = DoubleWord.getThirdByte(eir) as DoubleWord;
+                break;
+            default:
+                break;
+        }
+
+        switch (encodedSecondOperandType as EncodedOperandTypes) {
+            case EncodedOperandTypes.PADDING:
+                eip = DoubleWord.fromNumber(eip + 4);
+                break;
+            case EncodedOperandTypes.IMMEDIATE:
+            case EncodedOperandTypes.EXTERNAL_REGISTER_DIRECT:
+            case EncodedOperandTypes.EXTERNAL_REGISTER_INDIRECT:
+            case EncodedOperandTypes.MEMORY_ADDRESS:
+                this.registers[RegisterNumbers.EIP] = eip;
+                this._decodedInstruction.operand2.value = this.mmu.readDoublewordFrom(eip, true);
+                eip = DoubleWord.fromNumber(eip + 4);
+                break;
+            case EncodedOperandTypes.REGISTER_DIRECT:
+            case EncodedOperandTypes.REGISTER_INDIRECT:
+            case EncodedOperandTypes.EMBEDDED_IMMEDIATE:
+            case EncodedOperandTypes.EMBEDDED_MEMORY_ADDRESS:
+                this._decodedInstruction.operand2.value = DoubleWord.getFourthByte(eir) as DoubleWord;
+                break;
+            default:
+                break;
+        }
 
         if (DebugLogger.logging && this._runStatus === RunStatus.Running) {
-            const logText = this.getLogBinary(this._decodedInstruction);
+            const logText = this.getBinaryLog(this._decodedInstruction);
             this._debugLogger.push(logText);
 
             if (this.debugKernel || this.flags.isInUserMode()) {
                 this._guiLogger.push(logText);
             }
         } else if ((this.debugKernel || this.flags.isInUserMode()) && this._runStatus === RunStatus.Running) {
-            const logText = this.getLogBinary(this._decodedInstruction);
-            this._guiLogger.push(logText);
+            this._guiLogger.push(this.getBinaryLog(this._decodedInstruction));
         }
     
 
         // Check for breakpoints on the current instruction.
         if ((this.debugKernel || this.flags.isInUserMode()) && this._runStatus === RunStatus.Running) {
-            let reachedBreakpoint = false;
             switch (this.executionStepping) {
                 case ProgramExecutionStepping.SINGLE:
-                    reachedBreakpoint = true;
-                    break;
+                    this.registers[RegisterNumbers.EIP] = resetPointer;
+                    throw new BreakpointError();
                 case ProgramExecutionStepping.BREAKPOINT:
                     if (this._breakpoints.has(this._currentPhysicalAddress)) {
-                        reachedBreakpoint = true;
+                        this.registers[RegisterNumbers.EIP] = resetPointer;
+                        throw new BreakpointError();
                     }
                     break;
                 default:
-                    if (this._haltConditions[this.executionStepping]?.has(decodedOpCode)) {
-                        reachedBreakpoint = true;
+                    if (this._haltConditions[this.executionStepping]?.has(encodedOpCode as OpCode)) {
+                        this.registers[RegisterNumbers.EIP] = resetPointer;
+                        throw new BreakpointError();
                     }
                     break;
             }
-            if (reachedBreakpoint) {
-                this.eip.content = resetPointer;
-                throw new BreakpointError();
-            }
         }
         
+        this.registers[RegisterNumbers.EIP] = eip;
         this._runStatus = RunStatus.Running;
     }
 
@@ -578,78 +445,43 @@ export class CPUCore {
         const operation: OpCode = this._decodedInstruction.instruction;
         switch (operation) {
             case OpCode.NOT:
-                this.not(
-                    this._decodedInstruction.operand1!
-                );
+                this.not(this._decodedInstruction.operand1);
                 break;
             case OpCode.AND:
-                this.and(
-                    this._decodedInstruction.operand1!, 
-                    this._decodedInstruction.operand2!
-                );
+                this.and(this._decodedInstruction.operand1, this._decodedInstruction.operand2);
                 break;
             case OpCode.OR:
-                this.or(
-                    this._decodedInstruction.operand1!, 
-                    this._decodedInstruction.operand2!
-                );
+                this.or(this._decodedInstruction.operand1, this._decodedInstruction.operand2);
                 break;
             case OpCode.XOR:
-                this.xor(
-                    this._decodedInstruction.operand1!, 
-                    this._decodedInstruction.operand2!
-                );
+                this.xor(this._decodedInstruction.operand1, this._decodedInstruction.operand2);
                 break;
             case OpCode.NEG:
-                this.neg(this._decodedInstruction.operand1!);
+                this.neg(this._decodedInstruction.operand1);
                 break;
             case OpCode.ADD:
-                this.add(
-                    this._decodedInstruction.operand1!,
-                    this._decodedInstruction.operand2!
-                );
+                this.add(this._decodedInstruction.operand1, this._decodedInstruction.operand2);
                 break;
             case OpCode.ADC:
-                this.adc(
-                    this._decodedInstruction.operand1!,
-                    this._decodedInstruction.operand2!
-                );
+                this.adc(this._decodedInstruction.operand1, this._decodedInstruction.operand2);
                 break;
             case OpCode.SUB:
-                this.sub(
-                    this._decodedInstruction.operand1!,
-                    this._decodedInstruction.operand2!
-                );
+                this.sub(this._decodedInstruction.operand1, this._decodedInstruction.operand2);
                 break;
             case OpCode.SBB:
-                this.sbb(
-                    this._decodedInstruction.operand1!,
-                    this._decodedInstruction.operand2!
-                );
+                this.sbb(this._decodedInstruction.operand1, this._decodedInstruction.operand2);
                 break;
             case OpCode.MUL:
-                this.mul(
-                    this._decodedInstruction.operand1!,
-                    this._decodedInstruction.operand2!
-                );
+                this.mul(this._decodedInstruction.operand1, this._decodedInstruction.operand2);
                 break;
             case OpCode.DIV:
-                this.div(
-                    this._decodedInstruction.operand1!,
-                    this._decodedInstruction.operand2!
-                );
+                this.div(this._decodedInstruction.operand1, this._decodedInstruction.operand2);
                 break;
             case OpCode.TEST:
-                this.test(
-                    this._decodedInstruction.operand1!,
-                    this._decodedInstruction.operand2!
-                )
+                this.test(this._decodedInstruction.operand1, this._decodedInstruction.operand2);
                 break;
             case OpCode.CMP:
-                this.cmp(
-                    this._decodedInstruction.operand1!,
-                    this._decodedInstruction.operand2!
-                );
+                this.cmp(this._decodedInstruction.operand1, this._decodedInstruction.operand2);
                 break;
             case OpCode.STI:
                 this.sti();
@@ -673,105 +505,87 @@ export class CPUCore {
                 this.pushf();
                 break;
             case OpCode.POP:
-                this.pop(this._decodedInstruction.operand1!);
+                this.pop(this._decodedInstruction.operand1);
                 break;
             case OpCode.PUSH:
-                this.push(this._decodedInstruction.operand1!);
+                this.push(this._decodedInstruction.operand1);
                 break;
             case OpCode.JMP:
-                this.jmp(this._decodedInstruction.operand1!);
+                this.jmp(this._decodedInstruction.operand1);
                 break;
             case OpCode.JE:
-                this.je(this._decodedInstruction.operand1!);
+                this.je(this._decodedInstruction.operand1);
                 break;
             case OpCode.JA:
-                this.ja(this._decodedInstruction.operand1!);
+                this.ja(this._decodedInstruction.operand1);
                 break;
             case OpCode.JAE:
-                this.jae(this._decodedInstruction.operand1!);
+                this.jae(this._decodedInstruction.operand1);
                 break;
             case OpCode.JB:
-                this.jb(this._decodedInstruction.operand1!);
+                this.jb(this._decodedInstruction.operand1);
                 break;
             case OpCode.JBE:
-                this.jle(this._decodedInstruction.operand1!);
+                this.jbe(this._decodedInstruction.operand1);
                 break;
             case OpCode.JG:
-                this.jg(this._decodedInstruction.operand1!);
+                this.jg(this._decodedInstruction.operand1);
                 break;
             case OpCode.JL:
-                this.jl(this._decodedInstruction.operand1!);
+                this.jl(this._decodedInstruction.operand1);
                 break;
             case OpCode.JGE:
-                this.jge(this._decodedInstruction.operand1!);
+                this.jge(this._decodedInstruction.operand1);
                 break;
             case OpCode.JLE:
-                this.jle(this._decodedInstruction.operand1!);
+                this.jle(this._decodedInstruction.operand1);
                 break;
             case OpCode.JNE:
-                this.jne(this._decodedInstruction.operand1!);
+                this.jne(this._decodedInstruction.operand1);
                 break;
             case OpCode.JNZ:
-                this.jnz(this._decodedInstruction.operand1!);
+                this.jnz(this._decodedInstruction.operand1);
                 break;
             case OpCode.JZ:
-                this.jz(this._decodedInstruction.operand1!);
+                this.jz(this._decodedInstruction.operand1);
                 break;
             case OpCode.LEA:
-                this.lea(
-                    this._decodedInstruction.operand1!,
-                    this._decodedInstruction.operand2!
-                );
+                this.lea(this._decodedInstruction.operand1, this._decodedInstruction.operand2);
                 break;
             case OpCode.NOP:
                 return;
             case OpCode.CALL:
-                this.call(this._decodedInstruction.operand1!);
+                this.call(this._decodedInstruction.operand1);
                 break;
             case OpCode.RET:
                 this.ret();
                 break;
             case OpCode.MOV:
-                this.mov(
-                    this._decodedInstruction.operand1!,
-                    this._decodedInstruction.operand2!
-                );
+                this.mov(this._decodedInstruction.operand1, this._decodedInstruction.operand2);
                 break;
             case OpCode.INT:
-                this.int(this._decodedInstruction.operand1!);
+                this.int(this._decodedInstruction.operand1);
                 break;
             case OpCode.IRET:
                 this.iret();
                 break;
             case OpCode.SYSENTER:
-                this.sysenter(this._decodedInstruction.operand1!);
+                this.sysenter(this._decodedInstruction.operand1);
                 break;
             case OpCode.SYSEXIT:
                 this.sysexit();
                 break;
             case OpCode.DEV:
-                this.dev(
-                    this._decodedInstruction.operand1!,
-                    this._decodedInstruction.operand2!
-                );
+                this.dev(this._decodedInstruction.operand1, this._decodedInstruction.operand2);
                 break;
             case OpCode.SHL: // SHL = SAL
-                this.shl(
-                    this._decodedInstruction.operand1!,
-                    this._decodedInstruction.operand2!
-                );
+                this.shl(this._decodedInstruction.operand1, this._decodedInstruction.operand2);
                 break;
             case OpCode.SHR:
-                this.shr(
-                    this._decodedInstruction.operand1!,
-                    this._decodedInstruction.operand2!
-                );
+                this.shr(this._decodedInstruction.operand1, this._decodedInstruction.operand2);
                 break;
             case OpCode.SAR:
-                this.sar(
-                    this._decodedInstruction.operand1!,
-                    this._decodedInstruction.operand2!
-                );
+                this.sar(this._decodedInstruction.operand1, this._decodedInstruction.operand2);
                 break;
             case OpCode.INVTLB:
                 this.invtlb();
@@ -784,8 +598,8 @@ export class CPUCore {
         if (DebugLogger.logging) {
 
             try {
-                if (this.esp.content <= 0xFFFFFFFC) {
-                    const physicalAddress: DoubleWord = this.mmu.translate(this.esp.content, false, false, true);
+                if (this.registers[RegisterNumbers.ESP] <= 0xFFFFFFFC) {
+                    const physicalAddress: DoubleWord = this.mmu.translate(this.registers[RegisterNumbers.ESP] as VirtualAddress, false, false, true);
                     const value = this.mainMemory.readDoublewordFrom(physicalAddress);
                     this._debugLogger.push("Stack value: 0x" + value.toString(16));
                 }
@@ -805,56 +619,58 @@ export class CPUCore {
         }
     }
 
-    private getLogBinary(instruction: Instruction): BinaryIntructionLog | string {
+    private getBinaryLog(instruction: Instruction): BinaryIntructionLog | string {
         const currentOperation = instruction.instruction;
-
-        if (instruction.operandCount === 0) {
-            return [instruction.instruction, null, null];
+        const operandCount = instruction.operandCount;
+        if (operandCount === 0) {
+            return [currentOperation, null, null];
         }
 
-        const operand1 = instruction.operand1!;
+        const operand1 = instruction.operand1;
 
-        if (instruction.operandCount === 1) {
-            if (operand1.type === EncodedOperandTypes.IMMEDIATE) {
+        if (operandCount === 1) {
+            if (operand1.type === DecodedOperandTypes.IMMEDIATE) {
                 return [currentOperation, [operand1.type, operand1.value], null];
             }  
-            if (operand1.type === EncodedOperandTypes.REGISTER_DIRECT) {
-                const register = this.decodeReadableRegister(operand1.value);
-                return [currentOperation, [operand1.type, [operand1.value, register.content]], null];
+            if (operand1.type === DecodedOperandTypes.REGISTER_DIRECT) {
+                const register = this.readRegister(operand1.value);
+                return [currentOperation, [operand1.type, [operand1.value, register]], null];
             }
-            if (operand1.type === EncodedOperandTypes.REGISTER_INDIRECT) {
-                const register = this.decodeReadableRegister(operand1.value);
-                const memoryValue = this.mmu.readDoublewordFrom(register.content, false);
-                return [currentOperation, [operand1.type, [operand1.value, register.content, memoryValue]], null];
+            if (operand1.type === DecodedOperandTypes.REGISTER_INDIRECT) {
+                const register = this.readRegister(operand1.value);
+                const memoryValue = this.mmu.readDoublewordFrom(register, false);
+                return [currentOperation, [operand1.type, [operand1.value, register, memoryValue]], null];
             }
-            if (operand1.type === EncodedOperandTypes.MEMORY_ADDRESS) {
+            if (operand1.type === DecodedOperandTypes.MEMORY_ADDRESS) {
                 const memoryAddress = this.mmu.readDoublewordFrom(operand1.value, false);
                 return [currentOperation, [operand1.type, [operand1.value, memoryAddress]], null];
             }
-        } else if (instruction.operandCount === 2) {
-            const operand2 = instruction.operand2!;
+        } else if (operandCount === 2) {
+            const operand2 = instruction.operand2;
 
             let firstOperandValue: DoubleWord;
 
-            if (operand1.type === EncodedOperandTypes.IMMEDIATE) {
+            if (operand1.type === DecodedOperandTypes.IMMEDIATE) {
                 firstOperandValue = operand1.value;
-            } else if (operand1.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-                firstOperandValue = this.mmu.readDoublewordFrom(operand1.value, false);
+            } else if (operand1.type === DecodedOperandTypes.REGISTER_DIRECT) {
+                firstOperandValue = this.readRegister(operand1.value);
+            } else if (operand1.type === DecodedOperandTypes.REGISTER_INDIRECT) {
+                const register = this.readRegister(operand1.value);
+                firstOperandValue = this.mmu.readDoublewordFrom(register, false);
             } else {
-                firstOperandValue = this.readRegister(operand1);
+                firstOperandValue = this.mmu.readDoublewordFrom(operand1.value, false);
             }
 
-
-            if (operand2.type === EncodedOperandTypes.IMMEDIATE) {
+            if (operand2.type === DecodedOperandTypes.IMMEDIATE) {
                 return [currentOperation, [operand1.type, firstOperandValue], [operand2.type, operand2.value]];
-            } else if (operand2.type === EncodedOperandTypes.REGISTER_DIRECT) {
-                const register = this.decodeReadableRegister(operand2.value);
-                return [currentOperation, [operand1.type, firstOperandValue], [operand2.type, [operand2.value, register.content]]];
-            } else if (operand2.type === EncodedOperandTypes.REGISTER_INDIRECT) {
-                const register = this.decodeReadableRegister(operand2.value);
-                const memoryValue = this.mmu.readDoublewordFrom(register.content, false);
-                return [currentOperation, [operand1.type, firstOperandValue], [operand2.type, [operand2.value, register.content, memoryValue]]];
-            } else if (operand2.type === EncodedOperandTypes.MEMORY_ADDRESS) {
+            } else if (operand2.type === DecodedOperandTypes.REGISTER_DIRECT) {
+                const register = this.readRegister(operand2.value);
+                return [currentOperation, [operand1.type, firstOperandValue], [operand2.type, [operand2.value, register]]];
+            } else if (operand2.type === DecodedOperandTypes.REGISTER_INDIRECT) {
+                const register = this.readRegister(operand2.value);
+                const memoryValue = this.mmu.readDoublewordFrom(register, false);
+                return [currentOperation, [operand1.type, firstOperandValue], [operand2.type, [operand2.value, register, memoryValue]]];
+            } else if (operand2.type === DecodedOperandTypes.MEMORY_ADDRESS) {
                 const memoryAddress = this.mmu.readDoublewordFrom(operand2.value, false);
                 return [currentOperation, [operand1.type, firstOperandValue], [operand2.type, [operand2.value, memoryAddress]]];
             }
@@ -904,68 +720,34 @@ export class CPUCore {
      * @author Laurin Gehlenborg
      */
     private dev(command: InstructionOperand, data: InstructionOperand): void {
-        // Check whether CPU is in kernel mode.
-        if (!this.flags.isInKernelMode()) {
+        // Check whether CPU is in user mode.
+        if (this.flags.isInUserMode()) {
             // CPU is not in kernel mode.
             throw new ExceptionError(InterruptNumbers.GENERAL_PROTECTION_FAULT);
         }
 
-        // Check if exactly two operands are present.
-        if (command.type === EncodedOperandTypes.NO || data.type === EncodedOperandTypes.NO) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-
-        let op1: number = 0;
-        switch (command.type) {
-            case EncodedOperandTypes.IMMEDIATE:
-                op1 = command.value;
-                break;
-            case EncodedOperandTypes.REGISTER_DIRECT:
-            case EncodedOperandTypes.REGISTER_INDIRECT:                
-                op1 = this.readRegister(command);
-                break;
-            case EncodedOperandTypes.MEMORY_ADDRESS:
-                op1 = this.mmu.readDoublewordFrom(command.value, false);
-                break;
-            default:
-                throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-
-        let op2: number = 0;
-        switch (data.type) {
-            case EncodedOperandTypes.IMMEDIATE:
-                op2 = data.value;
-                break;
-            case EncodedOperandTypes.REGISTER_DIRECT:
-            case EncodedOperandTypes.REGISTER_INDIRECT:
-                op2 = this.readRegister(data);
-                break;
-            case EncodedOperandTypes.MEMORY_ADDRESS:
-                op2 = this.mmu.readDoublewordFrom(data.value, false);
-                break;
-            default:
-                throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
+        const operand1: DoubleWord = this.readOperandValue(command);
+        const operand2: DoubleWord = this.readOperandValue(data);
 
         let filename: string;
-        switch (op1) {
+        switch (operand1) {
             case DevOperations.IO_SEEK: { // 00000000 - io_seek (fd=op2, offset=stack, mode=stack) -> success=eax
                 const seekMode = this.internal_pop();
                 const seekOffset = this.internal_pop();
-                const seek_result = this.fs.io_seek(op2, seekOffset, seekMode);
-                this.eax.content = DoubleWord.fromNumber(seek_result);
+                const seek_result = this.fs.io_seek(operand2, seekOffset, seekMode);
+                this.registers[RegisterNumbers.EAX] = DoubleWord.fromNumber(seek_result);
                 break;
             }
             case DevOperations.IO_CLOSE: {
-                this.eax.content =  DoubleWord.fromNumber(this.fs.io_close(op2))
+                this.registers[RegisterNumbers.EAX] = DoubleWord.fromNumber(this.fs.io_close(operand2));
                 break;
             }
             case DevOperations.IO_READ_BUFFER: {// 00000010 - io_read_buffer (fd=op2, buffer=stack, b_size=stack) -> bytes_read=eax
                 const bufferAddress = this.internal_pop();
                 const bufferSize = this.internal_pop();
                 const buffer = new DataView(new ArrayBuffer(bufferSize));
-                const bytesRead = this.fs.io_read_buffer(op2, buffer, bufferSize);
-                this.eax.content = DoubleWord.fromNumber(bytesRead);
+                const bytesRead = this.fs.io_read_buffer(operand2, buffer, bufferSize);
+                this.registers[RegisterNumbers.EAX] = DoubleWord.fromNumber(bytesRead);
 
                 const doubleWordbytesRead = bytesRead - (bytesRead % 4);
 
@@ -974,11 +756,11 @@ export class CPUCore {
                     if (bytesRead > 0) {
 
                         for (let index = 0; index < doubleWordbytesRead; index += 4) {
-                            this.mmu.writeDoublewordTo(PhysicalAddress.fromNumber(bufferAddress + index), buffer.getUint32(index) as DoubleWord, false);
+                            this.mmu.writeDoublewordTo(VirtualAddress.fromNumber(bufferAddress + index), buffer.getUint32(index) as DoubleWord, false);
                         }
 
                         for (let index = 0; index < bytesRead % 4; index++) {
-                            this.mmu.writeByteTo(PhysicalAddress.fromNumber(bufferAddress + index), buffer.getUint8(index) as Byte);
+                            this.mmu.writeByteTo(VirtualAddress.fromNumber(bufferAddress + index), buffer.getUint8(index) as Byte);
                         }
                     }
                 } else {
@@ -1002,54 +784,67 @@ export class CPUCore {
                 const writeBuffer = new DataView(new ArrayBuffer(writeBufferSize));
 
                 const doubleWordBufferSize = writeBufferSize - (writeBufferSize % 4);
-                for (let index = 0; index < doubleWordBufferSize; index += 4) {
-                    const doubleWord = this.mmu.readDoublewordFrom(PhysicalAddress.fromNumber(writeBufferAddress + index), false)
-                    writeBuffer.setUint32(index, doubleWord);
+
+                if (this.mmu.isMemoryVirtualizationEnabled()) {
+                    for (let index = 0; index < doubleWordBufferSize; index += 4) {
+                        const doubleWord = this.mmu.readDoublewordFrom(VirtualAddress.fromNumber(writeBufferAddress + index), false)
+                        writeBuffer.setUint32(index, doubleWord);
+                    }
+
+                    for (let index = 0; index < writeBufferSize % 4; index++) {
+                        const byte = this.mmu.readByteFrom(VirtualAddress.fromNumber(writeBufferAddress + index))
+                        writeBuffer.setUint8(index, byte);
+                    }
+                } else {
+                    for (let index = 0; index < doubleWordBufferSize; index += 4) {
+                        const doubleWord = this.mainMemory.readDoublewordFrom(PhysicalAddress.fromNumber(writeBufferAddress + index))
+                        writeBuffer.setUint32(index, doubleWord);
+                    }
+
+                    for (let index = 0; index < writeBufferSize % 4; index++) {
+                        const byte = this.mainMemory.readByteFrom(PhysicalAddress.fromNumber(writeBufferAddress + index))
+                        writeBuffer.setUint8(index, byte);
+                    }
                 }
 
-                for (let index = 0; index < writeBufferSize % 4; index++) {
-                    const byte = this.mmu.readByteFrom(PhysicalAddress.fromNumber(writeBufferAddress + index))
-                    writeBuffer.setUint8(index, byte);
-                }
-
-                const bytesWritten = this.fs.io_write_buffer(op2, writeBuffer, writeBufferSize);
-                this.eax.content = DoubleWord.fromNumber(bytesWritten);
+                const bytesWritten = this.fs.io_write_buffer(operand2, writeBuffer, writeBufferSize);
+                this.registers[RegisterNumbers.EAX] = DoubleWord.fromNumber(bytesWritten);
                 break;
             }
             case DevOperations.FILE_CREATE: { // 00000100 - file_create (filename_ptr=op2)
-                filename = this.loadZeroTerminatedASCIIStringFromMemory(DoubleWord.fromNumber(op2));
-                this.eax.content = DoubleWord.fromNumber(this.fs.file_create(filename));
+                filename = this.loadZeroTerminatedASCIIStringFromMemory(operand2);
+                this.registers[RegisterNumbers.EAX] = DoubleWord.fromNumber(this.fs.file_create(filename));
                 break;
             }
             case DevOperations.FILE_DELETE: {// 00000101 file_delete (filename_ptr=op2) -> success=eax
-                filename = this.loadZeroTerminatedASCIIStringFromMemory(DoubleWord.fromNumber(op2));
-                this.eax.content = DoubleWord.fromNumber(this.fs.file_delete(filename));
+                filename = this.loadZeroTerminatedASCIIStringFromMemory(operand2);
+                this.registers[RegisterNumbers.EAX] = DoubleWord.fromNumber(this.fs.file_delete(filename));
                 break;
             }
             case DevOperations.FILE_OPEN:{ // 00000110 - file_open (filename_ptr=op2) -> fd=eax
                 // load the filename from the given address
-                filename = this.loadZeroTerminatedASCIIStringFromMemory(DoubleWord.fromNumber(op2));
+                filename = this.loadZeroTerminatedASCIIStringFromMemory(operand2);
                 const fd: number = this.fs.file_open(filename);
-                this.eax.content = DoubleWord.fromNumber(fd);
+                this.registers[RegisterNumbers.EAX] = DoubleWord.fromNumber(fd);
                 break;
             }
             case DevOperations.FILE_STAT: {// 00000111 - file_stat (filename_ptr=op2) -> file_length=eax
-                filename = this.loadZeroTerminatedASCIIStringFromMemory(DoubleWord.fromNumber(op2));
-                this.eax.content = DoubleWord.fromNumber(this.fs.file_stat(filename));
+                filename = this.loadZeroTerminatedASCIIStringFromMemory(operand2);
+                this.registers[RegisterNumbers.EAX] = DoubleWord.fromNumber(this.fs.file_stat(filename));
                 break;
             }
             case DevOperations.CONSOLE_PRINT_NUMBER:{ // 00001000 - console_print_number(number=op2)
-                this.fs.console_print_number(op2);
+                this.fs.console_print_number(operand2);
                 break;
             }
             case DevOperations.CONSOLE_READ_NUMBER: {//  00001001 - console_read_number() -> number=eax, error=ebx
                 const [num, err] = this.fs.console_read_number();
-                this.eax.content = DoubleWord.fromNumber(num);
-                this.ebx.content = DoubleWord.fromNumber(err);
+                this.registers[RegisterNumbers.EAX] = DoubleWord.fromNumber(num);
+                this.registers[RegisterNumbers.EBX] = DoubleWord.fromNumber(err);
                 break;
             }
             case DevOperations.CPU_IS_MEMORY_VIRTUALIZATION_ENABLED: {//  00001010 isMemoryVirtualizationEnabled()
-                this.eax.content = DoubleWord.fromNumber(this.mmu.isMemoryVirtualizationEnabled());
+                this.registers[RegisterNumbers.EAX] = DoubleWord.fromNumber(this.mmu.isMemoryVirtualizationEnabled());
                 break;
             }
             case DevOperations.CPU_ENABLE_MEMORY_VIRTUALIZATION: {//  00001011 enableMemoryVirtualization()
@@ -1061,47 +856,43 @@ export class CPUCore {
                 break;
             }
             case DevOperations.TIMER_GET_FINISHED:{ //  00001101 getReadyID() -> id=eax
-                this.eax.content = DoubleWord.fromNumber(this.timer.getReadyID());
+                this.registers[RegisterNumbers.EAX] = DoubleWord.fromNumber(this.timer.getReadyID());
                 break;
             }
             case DevOperations.TIMER_SET:{ //  00001110 addTimer()
                 const timeValue = this.internal_pop();
-
-                this.timer.addTimer(op2, timeValue);
+                this.timer.addTimer(operand2, timeValue);
                 break;
             }
             case DevOperations.PERIODIC_TIMER_SET:{ //  0001111 setupTimer(time_value=op2)
-                const timerValue = op2;
-                this.periodicTimer.setupTimer(timerValue);
+                this.periodicTimer.setupTimer(operand2);
                 break;
             }
             case DevOperations.CONSOLE_BUFFER_STATUS:{
-                this.eax.content = DoubleWord.fromNumber(this.fs.getStdinBufferNumberCount());
-                this.ebx.content = DoubleWord.fromNumber(this.fs.getStdinBufferStringCount());
+                this.registers[RegisterNumbers.EAX] = DoubleWord.fromNumber(this.fs.getStdinBufferNumberCount());
+                this.registers[RegisterNumbers.EBX] = DoubleWord.fromNumber(this.fs.getStdinBufferStringCount());
                 break;
             }
             case DevOperations.FRAME_MAP_SIGNAL:{
                 const processId: DoubleWord = this.internal_pop();
-                const framePhysicalAddress: PhysicalAddress = PhysicalAddress.fromNumber(this.internal_pop());
-                const virtualAddress: VirtualAddress = VirtualAddress.fromNumber(this.internal_pop());
+                const framePhysicalAddress: PhysicalAddress = this.internal_pop() as PhysicalAddress;
+                const virtualAddress: VirtualAddress = this.internal_pop() as VirtualAddress;
                 this.mmu.insertReverseMemoryMapping(framePhysicalAddress, virtualAddress, processId);
                 break;
             }
             case DevOperations.FRAME_UNMAP_SIGNAL:{
                 const processId: DoubleWord = this.internal_pop();
-                const framePhysicalAddress: PhysicalAddress = PhysicalAddress.fromNumber(this.internal_pop());
-                const virtualAddress: VirtualAddress = VirtualAddress.fromNumber(this.internal_pop());
+                const framePhysicalAddress: PhysicalAddress = this.internal_pop() as PhysicalAddress;
+                const virtualAddress: VirtualAddress = this.internal_pop() as VirtualAddress;
                 this.mmu.insertReverseMemoryMapping(framePhysicalAddress, virtualAddress, processId);
                 break;
             }
             case DevOperations.PERFORMANCE_TIMER_START:{
-                const id: number = op2;
-                this.performanceTimerStart(id);
+                this.performanceTimerStart(operand2);
                 break;
             }
             case DevOperations.PERFORMANCE_TIMER_STOP:{
-                const id: number = op2;
-                this.performanceTimerStop(id);
+                this.performanceTimerStop(operand2);
                 break;
             }
             case DevOperations.PROGRAM_EXIT_SIGNAL:{
@@ -1147,39 +938,14 @@ export class CPUCore {
      * @throws {ExceptionError} If an exception was generated
      */
     private add(source: InstructionOperand, target: InstructionOperand): void {
-        // Check if the target operand is of type IMMEDIATE.
-        if (target.type === EncodedOperandTypes.IMMEDIATE) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-        // Check if exactly two operands are present.
-        if (source.type === EncodedOperandTypes.NO || target.type === EncodedOperandTypes.NO) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
         // Define variables to write the operands values to.
-        let firstOperandsValue: DoubleWord;
-        let secondOperandsValue: DoubleWord;
-        // Read the binary value from the location defined by the first operand.
-        if (source.type === EncodedOperandTypes.IMMEDIATE) {
-            firstOperandsValue = source.value;
-        } else if (source.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            firstOperandsValue = this.mmu.readDoublewordFrom(source.value, true);
-        } else {
-            firstOperandsValue = this.readRegister(source);
-        }
-        // Read the binary value from the location defined by the second operand.
-        if (target.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            secondOperandsValue = this.mmu.readDoublewordFrom(target.value, true);
-        } else {
-            secondOperandsValue = this.readRegister(target);
-        }
+        const firstOperandsValue: DoubleWord = this.readOperandValue(source);
+        const secondOperandsValue: DoubleWord = this.readOperandValue(target);
+       
         // Perform the ADD operation.
         const result: DoubleWord = this.alu.add(secondOperandsValue, firstOperandsValue);
         // Write the result to the location defined by the second operand.
-        if (target.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            this.mmu.writeDoublewordTo(target.value, result, false);
-        } else {
-            this.writeRegister(result, target);
-        }
+        this.writeOperandValue(target, result);
     }
 
     /**
@@ -1191,39 +957,14 @@ export class CPUCore {
      * @throws {ExceptionError} If an exception was generated
      */
     private adc(source: InstructionOperand, target: InstructionOperand): void {
-        // Check if the target operand is of type IMMEDIATE.
-        if (target.type === EncodedOperandTypes.IMMEDIATE) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-        // Check if exactly two operands are present.
-        if (source.type === EncodedOperandTypes.NO || target.type === EncodedOperandTypes.NO) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
         // Define variables to write the operands values to.        
-        let firstOperandsValue: DoubleWord;
-        let secondOperandsValue: DoubleWord;
-        // Read the binary value from the location defined by the first operand.
-        if (source.type === EncodedOperandTypes.IMMEDIATE) {
-            firstOperandsValue = source.value;
-        } else if (source.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            firstOperandsValue = this.mmu.readDoublewordFrom(source.value, true);
-        } else {
-            firstOperandsValue = this.readRegister(source);
-        }
-        // Read the binary value from the location defined by the second operand.
-        if (target.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            secondOperandsValue = this.mmu.readDoublewordFrom(target.value, true);
-        } else {
-            secondOperandsValue = this.readRegister(target);
-        }
+        const firstOperandsValue: DoubleWord = this.readOperandValue(source);
+        const secondOperandsValue: DoubleWord = this.readOperandValue(target);
+
         // Perform the ADC operation.
         const result: DoubleWord = this.alu.adc(secondOperandsValue, firstOperandsValue);
         // Write the result to the location defined by the second operand.
-        if (target.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            this.mmu.writeDoublewordTo(target.value, result, false);
-        } else {
-            this.writeRegister(result, target);
-        }
+        this.writeOperandValue(target, result);
     }
 
     /**
@@ -1235,40 +976,14 @@ export class CPUCore {
      * @throws {ExceptionError} If an exception was generated
      */
     private sub(source: InstructionOperand, target: InstructionOperand): void {
-        // Check if the target operand is of type IMMEDIATE.
-        if (target.type === EncodedOperandTypes.IMMEDIATE) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-        // Check if exactly two operands are present.
-        if (source.type === EncodedOperandTypes.NO || target.type === EncodedOperandTypes.NO) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-
-        }
         // Define variables to write the operands values to.        
-        let firstOperandsValue: DoubleWord;
-        let secondOperandsValue: DoubleWord;
-        // Read the binary value from the location defined by the first operand.
-        if (source.type === EncodedOperandTypes.IMMEDIATE) {
-            firstOperandsValue = source.value;
-        } else if (source.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            firstOperandsValue = this.mmu.readDoublewordFrom(source.value, true);
-        } else {
-            firstOperandsValue = this.readRegister(source);
-        }
-        // Read the binary value from the location defined by the second operand.
-        if (target.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            secondOperandsValue = this.mmu.readDoublewordFrom(target.value, true);
-        } else {
-            secondOperandsValue = this.readRegister(target);
-        }
+        const firstOperandsValue: DoubleWord = this.readOperandValue(source);
+        const secondOperandsValue: DoubleWord = this.readOperandValue(target);
+
         // Perform the SUB operation.
         const result: DoubleWord = this.alu.sub(secondOperandsValue, firstOperandsValue);
         // Write the result to the location defined by the second operand.
-        if (target.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            this.mmu.writeDoublewordTo(target.value, result, false);
-        } else {
-            this.writeRegister(result, target);
-        }
+        this.writeOperandValue(target, result);
     }
 
     /**
@@ -1280,39 +995,14 @@ export class CPUCore {
      * @throws {ExceptionError} If an exception was generated
      */
     private sbb(source: InstructionOperand, target: InstructionOperand): void {
-        // Check if the target operand is of type IMMEDIATE.
-        if (target.type === EncodedOperandTypes.IMMEDIATE) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-        // Check if exactly two operands are present.
-        if (source.type === EncodedOperandTypes.NO || target.type === EncodedOperandTypes.NO) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-        // Define variables to write the operands values to.
-        let firstOperandsValue: DoubleWord;
-        let secondOperandsValue: DoubleWord;
-        // Read the binary value from the location defined by the first operand.
-        if (source.type === EncodedOperandTypes.IMMEDIATE) {
-            firstOperandsValue = source.value;
-        } else if (source.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            firstOperandsValue = this.mmu.readDoublewordFrom(source.value, true);
-        } else {
-            firstOperandsValue = this.readRegister(source);
-        }
-        // Read the binary value from the location defined by the second operand.
-        if (target.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            secondOperandsValue = this.mmu.readDoublewordFrom(target.value, true);
-        } else {
-            secondOperandsValue = this.readRegister(target);
-        }
+        // Define variables to write the operands values to.        
+        const firstOperandsValue: DoubleWord = this.readOperandValue(source);
+        const secondOperandsValue: DoubleWord = this.readOperandValue(target);
+
         // Perform the SBB operation.
         const result: DoubleWord = this.alu.sbb(secondOperandsValue, firstOperandsValue);
         // Write the result to the location defined by the second operand.
-        if (target.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            this.mmu.writeDoublewordTo(target.value, result, false);
-        } else {
-            this.writeRegister(result, target);
-        }
+        this.writeOperandValue(target, result);
     }
 
     /**
@@ -1324,41 +1014,14 @@ export class CPUCore {
      * @throws {ExceptionError} If an exception was generated
      */
     private shl(source: InstructionOperand, target: InstructionOperand): void {
-        // Check if the target operand is of type IMMEDIATE.
-        if (target.type === EncodedOperandTypes.IMMEDIATE) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
+        // Define variables to write the operands values to.        
+        const firstOperandsValue: DoubleWord = this.readOperandValue(source);
+        const secondOperandsValue: DoubleWord = this.readOperandValue(target);
 
-        }
-        // Check if exactly two operands are present.
-        if (source.type === EncodedOperandTypes.NO || target.type === EncodedOperandTypes.NO) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-
-        }
-        // Define variables to write the operands values to.
-        let firstOperandsValue: DoubleWord;
-        let secondOperandsValue: DoubleWord;
-        // Read the binary value from the location defined by the first operand.
-        if (source.type === EncodedOperandTypes.IMMEDIATE) {
-            firstOperandsValue = source.value;
-        } else if (source.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            firstOperandsValue = this.mmu.readDoublewordFrom(source.value, true);
-        } else {
-            firstOperandsValue = this.readRegister(source);
-        }
-        // Read the binary value from the location defined by the second operand.
-        if (target.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            secondOperandsValue = this.mmu.readDoublewordFrom(target.value, true);
-        } else {
-            secondOperandsValue = this.readRegister(target);
-        }
         // Perform the ADD operation.
         const result: DoubleWord = this.alu.shl(secondOperandsValue, firstOperandsValue as DoubleWord.BitCount);
         // Write the result to the location defined by the second operand.
-        if (target.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            this.mmu.writeDoublewordTo(target.value, result, false);
-        } else {
-            this.writeRegister(result, target);
-        }
+        this.writeOperandValue(target, result);
     }
 
     /**
@@ -1370,41 +1033,14 @@ export class CPUCore {
      * @throws {ExceptionError} If an exception was generated
      */
     private shr(source: InstructionOperand, target: InstructionOperand): void {
-        // Check if the target operand is of type IMMEDIATE.
-        if (target.type === EncodedOperandTypes.IMMEDIATE) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
+        // Define variables to write the operands values to.        
+        const firstOperandsValue: DoubleWord = this.readOperandValue(source);
+        const secondOperandsValue: DoubleWord = this.readOperandValue(target);
 
-        }
-        // Check if exactly two operands are present.
-        if (source.type === EncodedOperandTypes.NO || target.type === EncodedOperandTypes.NO) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-
-        }
-        // Define variables to write the operands values to.
-        let firstOperandsValue: DoubleWord;
-        let secondOperandsValue: DoubleWord;
-        // Read the binary value from the location defined by the first operand.
-        if (source.type === EncodedOperandTypes.IMMEDIATE) {
-             firstOperandsValue = source.value;
-        } else if (source.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            firstOperandsValue = this.mmu.readDoublewordFrom(source.value, true);
-        } else {
-            firstOperandsValue = this.readRegister(source);
-        }
-        // Read the binary value from the location defined by the second operand.
-        if (target.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            secondOperandsValue = this.mmu.readDoublewordFrom(target.value, true);
-        } else {
-            secondOperandsValue = this.readRegister(target);
-        }
         // Perform the ADD operation.
         const result: DoubleWord = this.alu.shr(secondOperandsValue, firstOperandsValue as DoubleWord.BitCount);
         // Write the result to the location defined by the second operand.
-        if (target.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            this.mmu.writeDoublewordTo(target.value, result, false);
-        } else {
-            this.writeRegister(result, target);
-        }
+        this.writeOperandValue(target, result);
     }
 
     /**
@@ -1416,39 +1052,14 @@ export class CPUCore {
      * @throws {ExceptionError} If an exception was generated
      */
     private sar(source: InstructionOperand, target: InstructionOperand): void {
-        // Check if the target operand is of type IMMEDIATE.
-        if (target.type === EncodedOperandTypes.IMMEDIATE) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-        // Check if exactly two operands are present.
-        if (source.type === EncodedOperandTypes.NO || target.type === EncodedOperandTypes.NO) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-        // Define variables to write the operands values to.
-        let firstOperandsValue: DoubleWord;
-        let secondOperandsValue: DoubleWord;
-        // Read the binary value from the location defined by the first operand.
-        if (source.type === EncodedOperandTypes.IMMEDIATE) {
-             firstOperandsValue = source.value;
-        } else if (source.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            firstOperandsValue = this.mmu.readDoublewordFrom(source.value, true);
-        } else {
-            firstOperandsValue = this.readRegister(source);
-        }
-        // Read the binary value from the location defined by the second operand.
-        if (target.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            secondOperandsValue = this.mmu.readDoublewordFrom(target.value, true);
-        } else {
-            secondOperandsValue = this.readRegister(target);
-        }
+        // Define variables to write the operands values to.        
+        const firstOperandsValue: DoubleWord = this.readOperandValue(source);
+        const secondOperandsValue: DoubleWord = this.readOperandValue(target);
+
         // Perform the ADD operation.
         const result: DoubleWord = this.alu.sar(secondOperandsValue, firstOperandsValue as DoubleWord.BitCount);
         // Write the result to the location defined by the second operand.
-        if (target.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            this.mmu.writeDoublewordTo(target.value, result, false);
-        } else {
-            this.writeRegister(result, target);
-        }
+        this.writeOperandValue(target, result);
     }
 
     /**
@@ -1460,39 +1071,14 @@ export class CPUCore {
      * @throws {ExceptionError} If an exception was generated
      */
     private mul(source: InstructionOperand, target: InstructionOperand): void {
-        // Check if the target operand is of type IMMEDIATE.
-        if (target.type === EncodedOperandTypes.IMMEDIATE) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-        // Check if exactly two operands are present.
-        if (source.type === EncodedOperandTypes.NO || target.type === EncodedOperandTypes.NO) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-        // Define variables to write the operands values to.
-        let firstOperandsValue: DoubleWord;
-        let secondOperandsValue: DoubleWord;
-        // Read the binary value from the location defined by the first operand.
-        if (source.type === EncodedOperandTypes.IMMEDIATE) {
-             firstOperandsValue = source.value;
-        } else if (source.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            firstOperandsValue = this.mmu.readDoublewordFrom(source.value, true);
-        } else {
-            firstOperandsValue = this.readRegister(source);
-        }
-        // Read the binary value from the location defined by the second operand.
-        if (target.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            secondOperandsValue = this.mmu.readDoublewordFrom(target.value, true);
-        } else {
-            secondOperandsValue = this.readRegister(target);
-        }
+        // Define variables to write the operands values to.        
+        const firstOperandsValue: DoubleWord = this.readOperandValue(source);
+        const secondOperandsValue: DoubleWord = this.readOperandValue(target);
+
         // Perform the MUL operation
         const result: DoubleWord = this.alu.imul(secondOperandsValue, firstOperandsValue);
         // Write the result to the location defined by the second operand.
-        if (target.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            this.mmu.writeDoublewordTo(target.value, result, false);
-        } else {
-            this.writeRegister(result, target);
-        }
+        this.writeOperandValue(target, result);
     }
 
     /**
@@ -1504,43 +1090,15 @@ export class CPUCore {
      * @throws {ExceptionError} If an exception was generated
      */
     private div(source: InstructionOperand, target: InstructionOperand): void {
-        // Check if the target operand is of type IMMEDIATE.
-        if (target.type === EncodedOperandTypes.IMMEDIATE) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
+        // Define variables to write the operands values to.        
+        const firstOperandsValue: DoubleWord = this.readOperandValue(source);
+        const secondOperandsValue: DoubleWord = this.readOperandValue(target);
 
-        // Check if exactly two operands are present.
-        if (source.type === EncodedOperandTypes.NO || target.type === EncodedOperandTypes.NO) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-
-        // Define variables to write the operands values to.
-        let firstOperandsValue: DoubleWord;
-        let secondOperandsValue: DoubleWord;
-        // Read the binary value from the location defined by the first operand.
-        if (source.type === EncodedOperandTypes.IMMEDIATE) {
-             firstOperandsValue = source.value;
-        } else if (source.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            firstOperandsValue = this.mmu.readDoublewordFrom(source.value, true);
-        } else {
-            firstOperandsValue = this.readRegister(source);
-        }
-        // Read the binary value from the location defined by the second operand.
-        if (target.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            secondOperandsValue = this.mmu.readDoublewordFrom(target.value, true);
-        } else {
-            secondOperandsValue = this.readRegister(target);
-        }
-        let result = DoubleWord.ZERO;
         // Perform the DIV operation.
-        result = this.alu.idiv(secondOperandsValue, firstOperandsValue);
+        const result = this.alu.idiv(secondOperandsValue, firstOperandsValue);
  
         // Write the result to the location defined by the second operand.
-        if (target.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            this.mmu.writeDoublewordTo(target.value, result, false);
-        } else {
-            this.writeRegister(result, target);
-        }
+        this.writeOperandValue(target, result);
     }
 
     /*
@@ -1555,31 +1113,13 @@ export class CPUCore {
      * @throws {ExceptionError} If an exception was generated
      */
     private neg(target: InstructionOperand): void {
-        // Check if the target operand is of type IMMEDIATE.
-        if (target.type === EncodedOperandTypes.IMMEDIATE) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
+        // Define variables to write the operands values to.        
+        const operandsValue: DoubleWord = this.readOperandValue(target);
 
-        }
-        // Check if exactly one operand is present.
-        if (target.type === EncodedOperandTypes.NO) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-        // Define variable to write the operands value to.
-        let value: DoubleWord;
-        // Read the binary value from the location defined by the operand.
-        if (target.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            value = this.mmu.readDoublewordFrom(target.value, true);
-        } else {
-            value = this.readRegister(target);
-        }
         // Perform the NEG operation
-        const result: DoubleWord = this.alu.neg(value);
+        const result: DoubleWord = this.alu.neg(operandsValue);
         // Write the result to the location defined by the operand.
-        if (target.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            this.mmu.writeDoublewordTo(target.value, result, false);
-        } else {
-            this.writeRegister(result, target);
-        }
+        this.writeOperandValue(target, result);
     }
 
     /**
@@ -1591,39 +1131,14 @@ export class CPUCore {
      * @throws {ExceptionError} If an exception was generated
      */
     private and(source: InstructionOperand, target: InstructionOperand): void {
-        // Check if the target operand is of type IMMEDIATE.
-        if (target.type === EncodedOperandTypes.IMMEDIATE) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-        // Check if exactly two operands are present.
-        if (source.type === EncodedOperandTypes.NO || target.type === EncodedOperandTypes.NO) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-        // Define variables to write the operands values to.
-        let firstOperandsValue: DoubleWord;
-        let secondOperandsValue: DoubleWord;
-        // Read the binary value from the location defined by the first operand.
-        if (source.type === EncodedOperandTypes.IMMEDIATE) {
-             firstOperandsValue = source.value;
-        } else if (source.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            firstOperandsValue = this.mmu.readDoublewordFrom(source.value, true);
-        } else {
-            firstOperandsValue = this.readRegister(source);
-        }
-        // Read the binary value from the location defined by the second operand.
-        if (target.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            secondOperandsValue = this.mmu.readDoublewordFrom(target.value, true);
-        } else {
-            secondOperandsValue = this.readRegister(target);
-        }
+        // Define variables to write the operands values to.        
+        const firstOperandsValue: DoubleWord = this.readOperandValue(source);
+        const secondOperandsValue: DoubleWord = this.readOperandValue(target);
+
         // Perform the AND operation.
         const result: DoubleWord = this.alu.and(secondOperandsValue, firstOperandsValue);
         // Write the result to the location defined by the second
-        if (target.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            this.mmu.writeDoublewordTo(target.value, result, false);
-        } else {
-            this.writeRegister(result, target);
-        }
+        this.writeOperandValue(target, result);
     }
 
     /**
@@ -1635,39 +1150,14 @@ export class CPUCore {
      * @throws {ExceptionError} If an exception was generated
      */
     private or(source: InstructionOperand, target: InstructionOperand): void {
-        // Check if the target operand is of type IMMEDIATE.
-        if (target.type === EncodedOperandTypes.IMMEDIATE) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-        // Check if exactly two operands are present.
-        if (source.type === EncodedOperandTypes.NO || target.type === EncodedOperandTypes.NO) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-        // Define variables to write the operands values to.
-        let firstOperandsValue: DoubleWord;
-        let secondOperandsValue: DoubleWord;
-        // Read the binary value from the location defined by the first operand.
-        if (source.type === EncodedOperandTypes.IMMEDIATE) {
-             firstOperandsValue = source.value;
-        } else if (source.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            firstOperandsValue = this.mmu.readDoublewordFrom(source.value, true);
-        } else {
-            firstOperandsValue = this.readRegister(source);
-        }
-        // Read the binary value from the location defined by the second operand.
-        if (target.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            secondOperandsValue = this.mmu.readDoublewordFrom(target.value, true);
-        } else {
-            secondOperandsValue = this.readRegister(target);
-        }
+        // Define variables to write the operands values to.        
+        const firstOperandsValue: DoubleWord = this.readOperandValue(source);
+        const secondOperandsValue: DoubleWord = this.readOperandValue(target);
+
         // Perform the OR operation.
         const result: DoubleWord = this.alu.or(secondOperandsValue, firstOperandsValue);
         // Write the result to the location defined by the second operand.
-        if (target.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            this.mmu.writeDoublewordTo(target.value, result, false);
-        } else {
-            this.writeRegister(result, target);
-        }
+        this.writeOperandValue(target, result);
     }
 
     /**
@@ -1679,39 +1169,14 @@ export class CPUCore {
      * @throws {ExceptionError} If an exception was generated
      */
     private xor(source: InstructionOperand, target: InstructionOperand): void {
-        // Check if the target operand is of type IMMEDIATE.
-        if (target.type === EncodedOperandTypes.IMMEDIATE) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-        // Check if exactly two operands are present.
-        if (source.type === EncodedOperandTypes.NO || target.type === EncodedOperandTypes.NO) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-        // Define variables to write the operands values to.
-        let firstOperandsValue: DoubleWord;
-        let secondOperandsValue: DoubleWord;
-        // Read the binary value from the location defined by the first operand.
-        if (source.type === EncodedOperandTypes.IMMEDIATE) {
-             firstOperandsValue = source.value;
-        } else if (source.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            firstOperandsValue = this.mmu.readDoublewordFrom(source.value, true);
-        } else {
-            firstOperandsValue = this.readRegister(source);
-        }
-        // Read the binary value from the location defined by the second operand.
-        if (target.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            secondOperandsValue = this.mmu.readDoublewordFrom(target.value, true);
-        } else {
-            secondOperandsValue = this.readRegister(target);
-        }
+        // Define variables to write the operands values to.        
+        const firstOperandsValue: DoubleWord = this.readOperandValue(source);
+        const secondOperandsValue: DoubleWord = this.readOperandValue(target);
+
         // Perform the XOR operation.
         const result: DoubleWord = this.alu.xor(secondOperandsValue, firstOperandsValue);
         // Write the result to the location defined by the second operand.
-        if (target.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            this.mmu.writeDoublewordTo(target.value, result, false);
-        } else {
-            this.writeRegister(result, target);
-        }
+        this.writeOperandValue(target, result);
     }
 
     /**
@@ -1722,30 +1187,13 @@ export class CPUCore {
      * @throws {ExceptionError} If an exception was generated
      */
     private not(target: InstructionOperand): void {
-        // Check if the target operand is of type IMMEDIATE.
-        if (target.type === EncodedOperandTypes.IMMEDIATE) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-        // Check if exactly one operand is present.
-        if (target.type === EncodedOperandTypes.NO) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        } 
-        // Define variable to write the operands value to.
-        let operandsValue: DoubleWord;
-        // Read the binary value from the location defined by the operand.
-        if (target.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            operandsValue = this.mmu.readDoublewordFrom(target.value, true);
-        } else {
-            operandsValue = this.readRegister(target);
-        }
+        // Define variables to write the operands values to.        
+        const operandsValue: DoubleWord = this.readOperandValue(target);
+
         // Perform the NOT operation
         const result: DoubleWord = this.alu.not(operandsValue);
         // Write the result to the location defined by the operand.
-        if (target.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            this.mmu.writeDoublewordTo(target.value, result, false);
-        } else {
-            this.writeRegister(result, target);
-        }
+        this.writeOperandValue(target, result);
     }
 
     /**
@@ -1757,31 +1205,10 @@ export class CPUCore {
      * @throws {ExceptionError} If an exception was generated
      */
     private cmp(source: InstructionOperand, target: InstructionOperand): void {
-        // Check if the target operand is of type IMMEDIATE.
-        if (target.type === EncodedOperandTypes.IMMEDIATE) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-        // Check if exactly two operands are present.
-        if (source.type === EncodedOperandTypes.NO || target.type === EncodedOperandTypes.NO) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-        // Define variables to write the operands values to.
-        let firstOperandsValue: DoubleWord;
-        let secondOperandsValue: DoubleWord;
-        // Read the binary value from the location defined by the first operand.
-        if (source.type === EncodedOperandTypes.IMMEDIATE) {
-             firstOperandsValue = source.value;
-        } else if (source.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            firstOperandsValue = this.mmu.readDoublewordFrom(source.value, true);
-        } else {
-            firstOperandsValue = this.readRegister(source);
-        }
-        // Read the binary value from the location defined by the second operand.
-        if (target.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            secondOperandsValue = this.mmu.readDoublewordFrom(target.value, true);
-        } else {
-            secondOperandsValue = this.readRegister(target);
-        }
+        // Define variables to write the operands values to.        
+        const firstOperandsValue: DoubleWord = this.readOperandValue(source);
+        const secondOperandsValue: DoubleWord = this.readOperandValue(target);
+
         // Perform the CMP operation
         this.alu.cmp(firstOperandsValue, secondOperandsValue);
         // Both operands are read-only, so no need to write the result back.
@@ -1796,31 +1223,10 @@ export class CPUCore {
      * @throws {ExceptionError} If an exception was generated
      */
     private test(source: InstructionOperand, target: InstructionOperand): void {
-        // Check if the target operand is of type IMMEDIATE.
-        if (target.type === EncodedOperandTypes.IMMEDIATE) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-        // Check if exactly two operands are present.
-        if (source.type === EncodedOperandTypes.NO || target.type === EncodedOperandTypes.NO) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-        // Define variables to write the operands values to.
-        let firstOperandsValue: DoubleWord;
-        let secondOperandsValue: DoubleWord;
-        // Read the binary value from the location defined by the first operand.
-        if (source.type === EncodedOperandTypes.IMMEDIATE) {
-             firstOperandsValue = source.value;
-        } else if (source.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            firstOperandsValue = this.mmu.readDoublewordFrom(source.value, true);
-        } else {
-            firstOperandsValue = this.readRegister(source);
-        }
-        // Read the binary value from the location defined by the second operand.
-        if (target.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            secondOperandsValue = this.mmu.readDoublewordFrom(target.value, true);
-        } else {
-            secondOperandsValue = this.readRegister(target);
-        }
+        // Define variables to write the operands values to.        
+        const firstOperandsValue: DoubleWord = this.readOperandValue(source);
+        const secondOperandsValue: DoubleWord = this.readOperandValue(target);
+
         // Perform the TEST operation.
         this.alu.test(secondOperandsValue, firstOperandsValue);
         // Both operands are read-only, so no need to write the result back.
@@ -1838,16 +1244,9 @@ export class CPUCore {
      * @throws {ExceptionError} If an exception was generated
      */
     private jmp(target: InstructionOperand): void {
-        // Check if the target operand is of type IMMEDIATE.
-        if (target.type === EncodedOperandTypes.IMMEDIATE) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-        // Check if exactly one operand is present.
-        if (target.type === EncodedOperandTypes.NO) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
+        this.checkOperandType(target, ~DecodedOperandTypes.IMMEDIATE);
         // Load the given virtual address into the instruction pointer in order to perform the jump.
-        this.eip.content = target.value;
+        this.registers[RegisterNumbers.EIP] = target.value;
         // The jump is automatically performed by the instruction fetcher. There is no need to return something.
     }    
 
@@ -1863,18 +1262,11 @@ export class CPUCore {
      * @returns True, if a jump was performed, false otherwise.
      */
     private jz(target: InstructionOperand): boolean {
-        // Check if the target operand is of type IMMEDIATE.
-        if (target.type === EncodedOperandTypes.IMMEDIATE) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-        // Check if exactly one operand is present.
-        if (target.type === EncodedOperandTypes.NO) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
+        this.checkOperandType(target, ~DecodedOperandTypes.IMMEDIATE);
         // Check if the zero flag is set to (1)_2.
         if (this.flags.zero === 1) {
             // Load the given virtual address into the instruction pointer in order to perform the jump.
-            this.eip.content = target.value;
+            this.registers[RegisterNumbers.EIP] = target.value;
             return true;
         }
         return false;
@@ -1908,18 +1300,11 @@ export class CPUCore {
      * @returns True, if a jump was performed, false otherwise.
      */
     private jnz(target: InstructionOperand): boolean {
-        // Check if the target operand is of type IMMEDIATE.
-        if (target.type === EncodedOperandTypes.IMMEDIATE) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-        // Check if exactly one operand is present.
-        if (target.type === EncodedOperandTypes.NO) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
+        this.checkOperandType(target, ~DecodedOperandTypes.IMMEDIATE);
         // Check if the zero flag is cleared to (0)_2.
         if (this.flags.zero === 0) {
             // Load the given virtual address into the instruction pointer in order to perform the jump.
-            this.eip.content = target.value;
+            this.registers[RegisterNumbers.EIP] = target.value;
             return true;
         }
         return false;
@@ -1952,14 +1337,7 @@ export class CPUCore {
      * @returns True, if a jump was performed, false otherwise.
      */
     private ja(target: InstructionOperand): boolean {
-        // Check if the target operand is of type IMMEDIATE.
-        if (target.type === EncodedOperandTypes.IMMEDIATE) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-        // Check if exactly one operand is present.
-        if (target.type === EncodedOperandTypes.NO) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
+        this.checkOperandType(target, ~DecodedOperandTypes.IMMEDIATE);
         /*
          * Check if: 
          *      1. The carry flag is cleared to (0)_2
@@ -1967,7 +1345,7 @@ export class CPUCore {
          */
         if (this.flags.carry === 0 && this.flags.zero === 0) {
             // Load the given virtual address into the instruction pointer in order to perform the jump.
-            this.eip.content = target.value;
+            this.registers[RegisterNumbers.EIP] = target.value;
             return true;
         }
         return false;
@@ -1984,21 +1362,14 @@ export class CPUCore {
      * @returns True, if a jump was performed, false otherwise.
      */
     private jae(target: InstructionOperand): boolean {
-        // Check if the target operand is of type IMMEDIATE.
-        if (target.type === EncodedOperandTypes.IMMEDIATE) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-        // Check if exactly one operand is present.
-        if (target.type === EncodedOperandTypes.NO) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
+        this.checkOperandType(target, ~DecodedOperandTypes.IMMEDIATE);
         /*
          * Check if: 
          *      1. The carry flag is cleared to (0)_2
          */
         if (this.flags.carry === 0) {
             // Load the given virtual address into the instruction pointer in order to perform the jump.
-            this.eip.content = target.value;
+            this.registers[RegisterNumbers.EIP] = target.value;
             return true;
         }
         return false;
@@ -2015,21 +1386,14 @@ export class CPUCore {
      * @returns True, if a jump was performed, false otherwise.
      */
     private jb(target: InstructionOperand): boolean {
-        // Check if the target operand is of type IMMEDIATE.
-        if (target.type === EncodedOperandTypes.IMMEDIATE) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-        // Check if exactly one operand is present.
-        if (target.type === EncodedOperandTypes.NO) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
+        this.checkOperandType(target, ~DecodedOperandTypes.IMMEDIATE);
         /*
          * Check if: 
          *      1. The carry flag is set to (1)_2
          */
         if (this.flags.carry === 1) {
             // Load the given virtual address into the instruction pointer in order to perform the jump.
-            this.eip.content = target.value;
+            this.registers[RegisterNumbers.EIP] = target.value;
             return true;
         }
         return false;
@@ -2046,14 +1410,7 @@ export class CPUCore {
      * @returns True, if a jump was performed, false otherwise.
      */
     private jbe(target: InstructionOperand): boolean {
-        // Check if the target operand is of type IMMEDIATE.
-        if (target.type === EncodedOperandTypes.IMMEDIATE) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-        // Check if exactly one operand is present.
-        if (target.type === EncodedOperandTypes.NO) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
+        this.checkOperandType(target, ~DecodedOperandTypes.IMMEDIATE);
         /*
          * Check if: 
          *      1. The carry flag is set to (1)_2
@@ -2061,7 +1418,7 @@ export class CPUCore {
          */
         if (this.flags.carry === 1 && this.flags.zero === 1) {
             // Load the given virtual address into the instruction pointer in order to perform the jump.
-            this.eip.content = target.value;
+            this.registers[RegisterNumbers.EIP] = target.value;
             return true;
         }
         return false;
@@ -2079,14 +1436,7 @@ export class CPUCore {
      * @returns True, if a jump was performed, false otherwise.
      */
     private jg(target: InstructionOperand): boolean {
-        // Check if the target operand is of type IMMEDIATE.
-        if (target.type === EncodedOperandTypes.IMMEDIATE) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-        // Check if exactly one operand is present.
-        if (target.type === EncodedOperandTypes.NO) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
+        this.checkOperandType(target, ~DecodedOperandTypes.IMMEDIATE);
         /*
          * Check if: 
          *      1. The zero flag is cleared to (0)_2
@@ -2094,7 +1444,7 @@ export class CPUCore {
          */
         if (this.flags.zero === 0 && this.flags.overflow === this.flags.sign) {
             // Load the given virtual address into the instruction pointer in order to perform the jump.
-            this.eip.content = target.value;
+            this.registers[RegisterNumbers.EIP] = target.value;
             return true;
         }
         return false;
@@ -2112,18 +1462,11 @@ export class CPUCore {
      * @returns True, if a jump was performed, false otherwise.
      */
     private jge(target: InstructionOperand): boolean {
-        // Check if the target operand is of type IMMEDIATE.
-        if (target.type === EncodedOperandTypes.IMMEDIATE) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-        // Check if exactly one operand is present.
-        if (target.type === EncodedOperandTypes.NO) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
+        this.checkOperandType(target, ~DecodedOperandTypes.IMMEDIATE);
         // Check if the values of the overflow and sign flags are identical.
         if (this.flags.sign === this.flags.overflow) {
             // Load the given virtual address into the instruction pointer in order to perform the jump.
-            this.eip.content = target.value;
+            this.registers[RegisterNumbers.EIP] = target.value;
             return true
         }
         return false;
@@ -2141,18 +1484,11 @@ export class CPUCore {
      * @returns True, if a jump was performed, false otherwise.
      */
     private jl(target: InstructionOperand): boolean {
-        // Check if the target operand is of type IMMEDIATE.
-        if (target.type === EncodedOperandTypes.IMMEDIATE) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-        // Check if exactly one operand is present.
-        if (target.type === EncodedOperandTypes.NO) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
+        this.checkOperandType(target, ~DecodedOperandTypes.IMMEDIATE);
         // Check if the values of the overflow and sign flags are not identical.
         if (this.flags.sign !== this.flags.overflow) {
             // Load the given virtual address into the instruction pointer in order to perform the jump.
-            this.eip.content = target.value;
+            this.registers[RegisterNumbers.EIP] = target.value;
             return true;
         }
         return false;
@@ -2170,14 +1506,7 @@ export class CPUCore {
      * @returns True, if a jump was performed, false otherwise.
      */
     private jle(target: InstructionOperand): boolean {
-        // Check if the target operand is of type IMMEDIATE.
-        if (target.type === EncodedOperandTypes.IMMEDIATE) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-        // Check if exactly one operand is present.
-        if (target.type === EncodedOperandTypes.NO) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
+        this.checkOperandType(target, ~DecodedOperandTypes.IMMEDIATE);
         /*
          * Check if: 
          *      1. The zero flag is set to (1)_2
@@ -2185,7 +1514,7 @@ export class CPUCore {
          */
         if (this.flags.zero === 1 && this.flags.sign !== this.flags.overflow) {
             // Load the given virtual address into the instruction pointer in order to perform the jump.
-            this.eip.content = target.value;
+            this.registers[RegisterNumbers.EIP] = target.value;
             return true;
         }
         return false;
@@ -2203,80 +1532,31 @@ export class CPUCore {
      * @throws {ExceptionError} If an exception was generated
      */
     private mov(source: InstructionOperand, target: InstructionOperand): void {
-        // Define variable to write the operands value to.
-        let valueToMove: DoubleWord;
-        // Read the binary value from the location defined by the first operand.
-        switch (source.type) {
-            case EncodedOperandTypes.IMMEDIATE:
-                valueToMove = source.value;
-                break;
-            case EncodedOperandTypes.MEMORY_ADDRESS:
-                // Check if the source and target operands are both of type memory address.
-                if (target.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-                    throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-                }
-                valueToMove = this.mmu.readDoublewordFrom(source.value, false);
-                break;
-            case EncodedOperandTypes.REGISTER_DIRECT:
-            case EncodedOperandTypes.REGISTER_INDIRECT:
-                valueToMove = this.readRegister(source);
-                break;
-            default:
-                throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
 
-        // Write the value to the location defined by the second operand.
-        switch (target.type) {
-            case EncodedOperandTypes.MEMORY_ADDRESS:
-                this.mmu.writeDoublewordTo(target.value, valueToMove, false);
-                break;
-            case EncodedOperandTypes.REGISTER_DIRECT:
-            case EncodedOperandTypes.REGISTER_INDIRECT:
-                this.writeRegister(valueToMove, target);
-                break;
-            default:
-                throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
+        // Define variables to write the operands values to.        
+        const firstOperandsValue: DoubleWord = this.readOperandValue(source);
+        this.writeOperandValue(target, firstOperandsValue, ~(DecodedOperandTypes.IMMEDIATE | (DecodedOperandTypes.MEMORY_ADDRESS & source.type)));
     }
 
     /**
      * This method copies a the (virtual) memory address from a location defined by the first operand to a location defined by the second operand.
-     * The source operand can be of type MEMORY_ADDRESS or REGISTER. The target operand can be of type MEMORY_ADDRESS or REGISTER.
+     * The source operand can be of type MEMORY_ADDRESS or REGISTER_INDIRECT. The target operand can be of type MEMORY_ADDRESS or REGISTER.
      * @param source The first operand which defines the (virtual) memory address to copy.
      * @param target The second operand which defines the value to copy and the location to copy this value from.
      * @throws {ExceptionError} If an exception was generated
      */
     private lea(source: InstructionOperand, target: InstructionOperand): void {
-        // Check if the source and target operands are both of type memory address.
-        if (source.type === EncodedOperandTypes.MEMORY_ADDRESS && target.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-        // Check if the source or target operand are of type IMMEDIATE.
-        if (target.type === EncodedOperandTypes.IMMEDIATE || source.type === EncodedOperandTypes.IMMEDIATE) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-        // Check if the source operand is of type REGISTER and the addressing mode is DIRECT.
-        if (source.type === EncodedOperandTypes.REGISTER_DIRECT || source.type === EncodedOperandTypes.REGISTER_INDIRECT) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-        // Check if exactly two operands are present.
-        if (source.type === EncodedOperandTypes.NO || target.type === EncodedOperandTypes.NO) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-        // Define variable to write the (virtual) memory address to.
+        this.checkOperandType(source, DecodedOperandTypes.MEMORY_ADDRESS | DecodedOperandTypes.REGISTER_INDIRECT);
+
         let address: DoubleWord = DoubleWord.ZERO;
-        // Read the (virtual) memory address from the location defined by the first operand.
-        if (source.type === EncodedOperandTypes.MEMORY_ADDRESS) {
+
+        if (source.type === DecodedOperandTypes.REGISTER_INDIRECT) {
+            address = this.readRegister(source.value as RegisterNumbers);
+        } else if (source.type === DecodedOperandTypes.MEMORY_ADDRESS) {
             address = source.value;
-        } else {
-            address = this.readRegister(source);
         }
-        // Write the (virtual) memory address to the location defined by the second operand.
-        if (target.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            this.mmu.writeDoublewordTo(target.value, address, false);
-        } else {
-            this.writeRegister(address, target);
-        }
+
+        this.writeOperandValue(target, address, ~(DecodedOperandTypes.IMMEDIATE | (DecodedOperandTypes.MEMORY_ADDRESS & source.type)));
     }
 
     /*
@@ -2346,15 +1626,13 @@ export class CPUCore {
             // CPU is not in kernel mode.
             throw new ExceptionError(InterruptNumbers.GENERAL_PROTECTION_FAULT);
         }
-        // Check whether ESP reached lowest address (top) of STACK segment.
-        // if (this.esp.content.equal(Doubleword.fromInteger(this._lowestAddressOfStackDec))) {
-        //     // ESP reached highest possible address (top) of STACK segment.
-        //     throw new StackUnderflowError("Could not perform PUSHF operation. STACK pointer reached top of the STACK.");
-        // }
+        
         // Allocate 4 bytes on STACK by decrementing the value in ESP.
-        this.esp.content = DoubleWord.fromNumber(this.esp.content - 4);
+        let esp = this.registers[RegisterNumbers.ESP] as DoubleWord
+        esp = DoubleWord.fromNumber(esp - 4);
+        this.registers[RegisterNumbers.ESP] = esp;
         // Write contents of flags register on STACK.
-        this.mmu.writeDoublewordTo(this.esp.content, DoubleWord.fromNumber(this.flags.content), false);
+        this.mmu.writeDoublewordTo(esp, DoubleWord.fromNumber(this.flags.content), false);
     }
 
     /**
@@ -2368,16 +1646,12 @@ export class CPUCore {
             // CPU is not in kernel mode.
             throw new ExceptionError(InterruptNumbers.GENERAL_PROTECTION_FAULT);
         }
-        // Check whether ESP reached highest address (bottom) of STACK segment.
-        // if (this.esp.content.equal(Doubleword.fromInteger(this._highestAddressOfStackDec))) {
-        //     // ESP reached highest possible address (bottom) of STACK segment.
-        //     throw new StackOverflowError("Could not perform POPF operation. STACK pointer reached bottom of the STACK.");
-        // }
 
         // Read contents of flags register from STACK into flags register.
-        const content = this.mmu.readDoublewordFrom(this.esp.content, false);
+        const esp = this.registers[RegisterNumbers.ESP] as DoubleWord
+        const content = this.mmu.readDoublewordFrom(esp, false);
         // Deallocate four bytes from STACK by incrementing the value in ESP.
-        this.esp.content = DoubleWord.fromNumber(this.esp.content + 4);
+        this.registers[RegisterNumbers.ESP] = DoubleWord.fromNumber(esp + 4);
 
         this.flags.content = DoubleWord.getFourthByte(content);
     }
@@ -2391,24 +1665,12 @@ export class CPUCore {
     public pop(target: InstructionOperand): void {
 
         // Read the binary value from the STACK.
-        const value: DoubleWord = this.mmu.readDoublewordFrom(this.esp.content, false);
+        const esp = this.registers[RegisterNumbers.ESP] as DoubleWord
+        const value: DoubleWord = this.mmu.readDoublewordFrom(esp, false);
 
-        switch (target.type) {
-            case EncodedOperandTypes.MEMORY_ADDRESS: {
-                const address: DoubleWord = target.value;
-                this.mmu.writeDoublewordTo(address, value, false);
-                break;
-            }
-            case EncodedOperandTypes.REGISTER_DIRECT:
-            case EncodedOperandTypes.REGISTER_INDIRECT:
-                this.writeRegister(value, target);
-                break;
-            default:
-                throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-
+        this.writeOperandValue(target, value);
         // Deallocate one doubleword from STACK by incrementing the value in ESP.
-        this.esp.content = DoubleWord.fromNumber(this.esp.content + 4);
+        this.registers[RegisterNumbers.ESP] = DoubleWord.fromNumber(esp + 4);
     }
 
     /**
@@ -2418,27 +1680,15 @@ export class CPUCore {
      * @throws {ExceptionError} If an exception was generated
      */
     public push(source: InstructionOperand): void {
-        let value: DoubleWord;
-
-        switch (source.type) {
-            case EncodedOperandTypes.MEMORY_ADDRESS:
-                value = this.mmu.readDoublewordFrom(source.value, false); 
-                break;
-            case EncodedOperandTypes.REGISTER_DIRECT:
-            case EncodedOperandTypes.REGISTER_INDIRECT:
-                value = this.readRegister(source);
-                break;
-            case EncodedOperandTypes.IMMEDIATE:
-                value = source.value;
-                break;
-            default:
-                throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
+        const value: DoubleWord = this.readOperandValue(source);
 
         // Allocate one doubleword (4 byte) on STACK by decrementing ESP.
-        this.esp.content = DoubleWord.fromNumber(this.esp.content - 4);
+        let esp = this.registers[RegisterNumbers.ESP] as DoubleWord
+        esp = DoubleWord.fromNumber(esp - 4);
+        this.registers[RegisterNumbers.ESP] = esp;
+
         // Write the value to the STACK.
-        this.mmu.writeDoublewordTo(this.esp.content, value, false);
+        this.mmu.writeDoublewordTo(esp, value, false);
     }
 
     /*
@@ -2454,14 +1704,9 @@ export class CPUCore {
      * @throws {ExceptionError} If an exception was generated
      */
     private call(target: InstructionOperand): void {
-        // Check if the source operand is of type IMMEDIATE.
-        if (target.type === EncodedOperandTypes.IMMEDIATE) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
-        // Check if exactly one operand is present.
-        if (target.type === EncodedOperandTypes.NO) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
+        
+        this.checkOperandType(target, ~DecodedOperandTypes.IMMEDIATE);
+
         /*
          * Before calling a subroutine, the caller needs to push the return address onto the STACK.
          * The return address is necessary to hand over control to the caller again after the subroutine 
@@ -2469,20 +1714,23 @@ export class CPUCore {
          * CALL instruction. Therefore, one doubleword ((4)_10 byte) needs to be allocated on the STACK 
          * by decrementing ESP first.
          */
-        this.esp.content = DoubleWord.fromNumber(this.esp.content - 4);
+        let esp = this.registers[RegisterNumbers.ESP] as DoubleWord
+        esp = DoubleWord.fromNumber(esp - 4);
+        this.registers[RegisterNumbers.ESP] = esp;
         /*
          * The instruction following the CALL instruction is located at EIP (currently pointing at
          * the CALL instruction) plus (12)_10 ((3)_10 * (4)_10 byte per instruction).
          */
-        const returnAddress: DoubleWord = DoubleWord.fromNumber(this.eip.content);
+        const returnAddress: DoubleWord = DoubleWord.fromNumber(this.registers[RegisterNumbers.EIP]);
 
         // Write the return address to the STACK.
-        this.mmu.writeDoublewordTo(this.esp.content, returnAddress, false);
+        this.mmu.writeDoublewordTo(esp, returnAddress, false);
+
         // Transfer control to the subroutine by loading the subroutines base address into EIP register.
-        if (target.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            this.eip.content = target.value;
+        if (target.type === DecodedOperandTypes.MEMORY_ADDRESS) {
+            this.registers[RegisterNumbers.EIP] = target.value;
         } else {
-            this.eip.content = this.readRegister(target);
+            this.registers[RegisterNumbers.EIP] = this.readRegister(target.value as RegisterNumbers);
         }
     }
 
@@ -2493,8 +1741,9 @@ export class CPUCore {
      */
     private ret(): void {
         // Read the return address from the STACK.
-        this.eip.content = this.mmu.readDoublewordFrom(this.esp.content, false);
-        this.esp.content = DoubleWord.fromNumber(this.esp.content + 4);
+        const esp = this.registers[RegisterNumbers.ESP] as DoubleWord
+        this.registers[RegisterNumbers.EIP] = this.mmu.readDoublewordFrom(esp, false);
+        this.registers[RegisterNumbers.ESP] = DoubleWord.fromNumber(esp + 4);
     }
 
     /*
@@ -2514,10 +1763,8 @@ export class CPUCore {
      * @throws {ExceptionError} If an exception was generated
      */
     public int(target: InstructionOperand): void {
-        // Check if exactly one operand is present and it is Immediate.
-        if (target.type !== EncodedOperandTypes.IMMEDIATE) {
-            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
-        }
+        
+        this.checkOperandType(target, DecodedOperandTypes.IMMEDIATE);
 
         // Only allow INT for interrupt index 0 to 255
         if (0 > target.value || 255 < target.value) {
@@ -2535,19 +1782,21 @@ export class CPUCore {
         this.flags.clearInterrupt();
 
         // Switch to the interrupt stack
-        const stackPointer = this.esp.content;
-        this.esp.content = DoubleWord.ZERO;
+        let esp = this.registers[RegisterNumbers.ESP] as DoubleWord
+        const stackPointer = esp;
         
         // Write the user stack address to the interrupt STACK.
-        this.esp.content = DoubleWord.fromNumber(this.esp.content - 4);
-        this.mmu.writeDoublewordTo(this.esp.content, stackPointer, false);
+        esp = DoubleWord.fromNumber(DoubleWord.ZERO - 4);
+        this.registers[RegisterNumbers.ESP] = esp;
+        this.mmu.writeDoublewordTo(esp, stackPointer, false);
 
         // Push the current EFLAGS onto the STACK to save them for later.
-        this.esp.content = DoubleWord.fromNumber(this.esp.content - 4);
-        this.mmu.writeDoublewordTo(this.esp.content, eflagsValue, false);
+        esp = DoubleWord.fromNumber(esp - 4);
+        this.registers[RegisterNumbers.ESP] = esp;
+        this.mmu.writeDoublewordTo(esp, eflagsValue, false);
   
         // Add the number of the interrupt handler to the interrupt tables base address, which is stored in the ITP register.
-        const interruptHandlerTableEntry: VirtualAddress = VirtualAddress.fromNumber(this.itp.content + target.value*4);
+        const interruptHandlerTableEntry: VirtualAddress = VirtualAddress.fromNumber(this.registers[RegisterNumbers.ITP] + target.value*4);
         // Load interrupt handler address
         const interruptHandler = this.mmu.readDoublewordFrom(interruptHandlerTableEntry, false);
         /*
@@ -2557,15 +1806,16 @@ export class CPUCore {
          * CALL instruction. Therefore, one doubleword ((4)_10 byte) needs to be allocated on the STACK 
          * by decrementing ESP first.
          */
-        this.esp.content = DoubleWord.fromNumber(this.esp.content - 4);
+        esp = DoubleWord.fromNumber(esp - 4);
+        this.registers[RegisterNumbers.ESP] = esp;
         /*
          * The instruction following the CALL instruction is located at EIP (currently pointing at
          * the CALL instruction) plus (12)_10 ((3)_10 * (4)_10 byte per instruction).
          */
         // Write the return address to the STACK.
-        this.mmu.writeDoublewordTo(this.esp.content, this.eip.content, false);
+        this.mmu.writeDoublewordTo(esp, this.registers[RegisterNumbers.EIP] as DoubleWord, false);
         // Jump into subroutine at the interrupt handlers address.
-        this.eip.content = interruptHandler;
+        this.registers[RegisterNumbers.EIP] = interruptHandler;
     }
 
     /**
@@ -2583,11 +1833,14 @@ export class CPUCore {
         // Return from the interrupt handler by calling the RET operation.
         this.ret();
         // Restore the old EFLAGS contents from the STACK.
-        const eflagsValue = this.mmu.readDoublewordFrom(this.esp.content, false);
-        this.esp.content = DoubleWord.fromNumber(this.esp.content + 4);
+        let esp = this.registers[RegisterNumbers.ESP] as DoubleWord
+        const eflagsValue = this.mmu.readDoublewordFrom(esp, false);
+        esp = DoubleWord.fromNumber(esp + 4);
+        this.registers[RegisterNumbers.ESP] = esp;
 
         // Restore the old STACK value.
-        this.esp.content = this.mmu.readDoublewordFrom(this.esp.content, false);
+        esp = this.mmu.readDoublewordFrom(esp, false);
+        this.registers[RegisterNumbers.ESP] = esp;
 
         this.flags.content = DoubleWord.getFourthByte(eflagsValue);
 
@@ -2612,22 +1865,8 @@ export class CPUCore {
      * @throws {ExceptionError} If an exception was generated
      */
     private sysenter(target: InstructionOperand): void {
-        // Check if exactly one operand is present.
-        if (target.type === EncodedOperandTypes.NO) {
-            throw new ExceptionError(InterruptNumbers.GENERAL_PROTECTION_FAULT);
-        }
-        // Check if the target operand is of type MEMORY_ADDRESS.
-        if (target.type === EncodedOperandTypes.IMMEDIATE) {
-            throw new ExceptionError(InterruptNumbers.GENERAL_PROTECTION_FAULT); 
-        }
         // Create a variable to store the (virtual) address of the systems subroutine.
-        let systemSubroutineAddress: DoubleWord;
-        // Read the physical address of the systems subroutine from the operand.
-        if (target.type === EncodedOperandTypes.MEMORY_ADDRESS) {
-            systemSubroutineAddress = target.value;
-        } else {
-            systemSubroutineAddress = this.readRegister(target);
-        }
+        const systemSubroutineAddress: DoubleWord = this.readOperandValue(target, ~DecodedOperandTypes.IMMEDIATE);
         // Switch to kernel mode.
         this.flags.enterKernelMode();
         // Push the current EFLAGS onto the STACK.
@@ -2635,11 +1874,7 @@ export class CPUCore {
         // Disable software interrupts by clearing the interrupt flag.
         this.flags.clearInterrupt();
         // Call the systems subroutine.
-        this.call(
-            new InstructionOperand(
-                EncodedOperandTypes.MEMORY_ADDRESS, 
-                systemSubroutineAddress)
-        );
+        this.call(new InstructionOperand(DecodedOperandTypes.MEMORY_ADDRESS, systemSubroutineAddress));
     }   
 
     /**
@@ -2681,140 +1916,95 @@ export class CPUCore {
 
         this.mmu.invalidateTLB();
     }
-    
-    /**
-     * This method writes a given doubleword sized binary value to the register defined by the given operand.
-     * Depending on the access type, the value is written directly to the register or to an referenced 
-     * (virtual) memory address.
-     * @param operand The register operand to read a binary value from.
-     * @throws {ExceptionError} If an exception was generated
-     * @returns The red binary value.
-     */
-    private writeRegister(value: DoubleWord, operand: InstructionOperand): void {
-        if (operand.type === EncodedOperandTypes.REGISTER_DIRECT) {
-            this.writeRegisterDirect(value, operand.value);
-        } else if (operand.type === EncodedOperandTypes.REGISTER_INDIRECT) {
-            const register: Register<DoubleWord> = this.decodeWritableRegister(operand.value);
-            this.mmu.writeDoublewordTo(register.content, value, false);       
-        } else {
+
+    //////////////////////////////////////////////////////////////////
+
+    public readRegister(registerNumer: RegisterNumbers, ignorePermissions: boolean = false): DoubleWord {
+
+        if (!ignorePermissions && registerNumer === RegisterNumbers.EIR) {
+            // Reading to the EIR register is not allowed.
+            throw new ExceptionError(InterruptNumbers.GENERAL_PROTECTION_FAULT);
+        }
+
+        // Check if the decoded register is readable in user mode.
+        if (!ignorePermissions && this.flags.isInUserMode() && (
+            registerNumer === RegisterNumbers.EIP || 
+            registerNumer === RegisterNumbers.PTP || 
+            registerNumer === RegisterNumbers.NPTP || 
+            registerNumer === RegisterNumbers.VMPTR)) {
+            // Reading the EIP, PTP, NPTP or VMPTR register is only allowed in kernel mode.
+            throw new ExceptionError(InterruptNumbers.GENERAL_PROTECTION_FAULT);
+        }
+
+        return this.registers[registerNumer] as DoubleWord;
+    }
+
+    public writeRegister(registerNumer: RegisterNumbers, value: DoubleWord, ignorePermissions: boolean = false): void {
+
+        if (!ignorePermissions && registerNumer === RegisterNumbers.EIR) {
+            // Writing to the EIR register is not allowed.
+            throw new ExceptionError(InterruptNumbers.GENERAL_PROTECTION_FAULT);
+        }
+
+        // Check if the decoded register is writable in user mode.
+        if (!ignorePermissions && this.flags.isInUserMode() && (
+            registerNumer === RegisterNumbers.EIP || 
+            registerNumer === RegisterNumbers.PTP || 
+            registerNumer === RegisterNumbers.NPTP || 
+            registerNumer === RegisterNumbers.VMPTR)) {
+            // Writing to the EIP, PTP, NPTP or VMPTR register is only allowed in kernel mode.
+            throw new ExceptionError(InterruptNumbers.GENERAL_PROTECTION_FAULT);
+        }
+        
+        this.registers[registerNumer] = value;
+    }
+
+
+    public checkOperandType(instructionOperand: InstructionOperand, allowedTypes: DecodedOperandTypes = DecodedOperandTypes.ALL): void {
+        if ((instructionOperand.type & allowedTypes) === 0) {
             throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
         }
     }
 
-    /**
-     * This method writes a given doubleword sized binary value to the register defined by the given operand.
-     * @param value The binary value to write to the given register.
-     * @param operand The register to write the value to.
-     * @throws {ExceptionError} If an exception was generated
-     */
-    private writeRegisterDirect(value: DoubleWord, registerNumber: number): void {
-        // Decode the register defined by the operand.
-        const register: Register<DoubleWord> = this.decodeWritableRegister(registerNumber);
-
-        if (this.flags.isInUserMode()) {
-            // Check if the decoded register is writable in user mode.
-            if (register === this.eir) {
-                // Writing to the EIP register is only allowed in kernel mode.
-                throw new ExceptionError(InterruptNumbers.GENERAL_PROTECTION_FAULT);
-            } else if (register === this.ptp) {
-                // Writing to the GPTP register is only allowed in kernel mode.
-                throw new ExceptionError(InterruptNumbers.GENERAL_PROTECTION_FAULT);
-            } else if (register === this.nptp) {
-                // Writing to the NPTP register is only allowed in kernel mode.
-                throw new ExceptionError(InterruptNumbers.GENERAL_PROTECTION_FAULT);
-            } else if (register === this.vmtpr) {
-                // Writing to the VMPTR register is only allowed in kernel mode.
-                throw new ExceptionError(InterruptNumbers.GENERAL_PROTECTION_FAULT);
-            }
-        }
-        // Write the doubleword to the register.
-        register.content = value;
-    }
-
-    /**
-     * This method reads a given doubleword sized binary value from a register defined by the given operand. 
-     * Depending on the addressing mode, the value is read directly from the register or from the main memory. 
-     * In the latter case, the value contained in the register is interpreted as the memory address.
-     * @param operand The register operand to read a binary value from.
-     * @throws {ExceptionError} If an exception was generated
-     * @returns The binary value red from the register or the referenced (virtual) memory address.
-     */
-    private readRegister(operand: InstructionOperand): DoubleWord {
-        if (operand.type === EncodedOperandTypes.REGISTER_DIRECT) {
-            return this.decodeReadableRegister(operand.value).content;
-        } else if (operand.type === EncodedOperandTypes.REGISTER_INDIRECT) {
-            const address: DoubleWord = this.decodeReadableRegister(operand.value).content;
-            return this.mmu.readDoublewordFrom(address, false);        
-        } else {
+    private readOperandValue(instructionOperand: InstructionOperand, allowedTypes: DecodedOperandTypes = DecodedOperandTypes.ALL): DoubleWord {
+        if ((instructionOperand.type & allowedTypes) === 0) {
             throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
         }
-    }
 
-    /**
-     * This method decodes a given operands value and returns the encoded register.
-     * Only readable registers can be decoded.
-     * @param operand The operand to extract the register from.
-     * @throws {ExceptionError} If an exception was generated
-     * @returns The decoded register.
-     */
-    private decodeReadableRegister(registerNumber: number): Register<DoubleWord> {
-        switch (registerNumber) {
-            case RegisterNumbers.EAX:
-                return this.eax;
-            case RegisterNumbers.EBX:
-                return this.ebx;
-            case RegisterNumbers.ECX:
-                return this.ecx;
-            case RegisterNumbers.EDX:
-                return this.edx;
-            case RegisterNumbers.EIP:
-                return this.eip;
-            case RegisterNumbers.EIR:
-                return this.eir;
-            case RegisterNumbers.ESP:
-                return this.esp;
-            case RegisterNumbers.PTP:
-                return this.ptp;
-            case RegisterNumbers.ITP:
-                return this.itp;
-            case RegisterNumbers.NPTP:
-                return this.nptp;
-            case RegisterNumbers.VMPTR:
-                return this.vmtpr;
+        switch (instructionOperand.type) {
+            case DecodedOperandTypes.IMMEDIATE:
+                return instructionOperand.value;
+            case DecodedOperandTypes.REGISTER_DIRECT:
+                return this.readRegister(instructionOperand.value as RegisterNumbers) as DoubleWord;
+            case DecodedOperandTypes.REGISTER_INDIRECT:
+                {
+                    const registerValue: DoubleWord = this.readRegister(instructionOperand.value as RegisterNumbers) as DoubleWord;
+                    return this.mmu.readDoublewordFrom(registerValue as VirtualAddress, false);
+                }
+            case DecodedOperandTypes.MEMORY_ADDRESS:
+                return this.mmu.readDoublewordFrom(instructionOperand.value as VirtualAddress, false);
             default:
                 throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
         }
     }
 
-    /**
-     * This method decodes a given operands value and returns the encoded register. 
-     * Both read- and writable registers can be decoded.
-     * @param operand The operand to extract the register from.
-     * @throws {ExceptionError} If an exception was generated
-     * @returns The decoded register.
-     */
-    private decodeWritableRegister(registerNumber: number): Register<DoubleWord> {
-        switch (registerNumber) {
-            case RegisterNumbers.EAX:
-                return this.eax;
-            case RegisterNumbers.EBX:
-                return this.ebx;
-            case RegisterNumbers.ECX:
-                return this.ecx;
-            case RegisterNumbers.EDX:
-                return this.edx;
-            case RegisterNumbers.EIP:
-                return this.eip;
-            case RegisterNumbers.ESP:
-                return this.esp;
-            case RegisterNumbers.PTP:
-                return this.ptp;
-            case RegisterNumbers.ITP:
-                return this.itp;
-            case RegisterNumbers.NPTP:
-                return this.nptp;
-            case RegisterNumbers.VMPTR:
-                return this.vmtpr;
+    private writeOperandValue(target: InstructionOperand, value: DoubleWord, allowedTypes: DecodedOperandTypes = ~DecodedOperandTypes.IMMEDIATE): void {
+        if ((target.type & allowedTypes) === 0) {
+            throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
+        }
+        // Write the result to the location defined by the second operand.
+        switch (target.type) {
+            case DecodedOperandTypes.REGISTER_DIRECT:
+                this.writeRegister(target.value as RegisterNumbers, value);
+                break;
+            case DecodedOperandTypes.REGISTER_INDIRECT: {
+                const registerValue = this.readRegister(target.value as RegisterNumbers) as DoubleWord;
+                this.mmu.writeDoublewordTo(registerValue as VirtualAddress, value, false);
+                break;
+            }
+            case DecodedOperandTypes.MEMORY_ADDRESS:
+                this.mmu.writeDoublewordTo(target.value as VirtualAddress, value, false);
+                break;
             default:
                 throw new ExceptionError(InterruptNumbers.INVALID_OPCODE);
         }
@@ -2853,10 +2043,10 @@ export class CPUCore {
      * @author Laurin Gehlenborg
      */
     private internal_pop(): DoubleWord {
-        const oldEAX = this.eax.content;
-        this.pop(new InstructionOperand(EncodedOperandTypes.REGISTER_DIRECT, DoubleWord.ZERO)) // 0 for EAX
-        const poppedValue = this.eax.content;
-        this.eax.content = oldEAX;
+        const oldEAX = this.registers[RegisterNumbers.EAX] as DoubleWord;
+        this.pop(new InstructionOperand(DecodedOperandTypes.REGISTER_DIRECT, DoubleWord.ZERO)) // 0 for EAX
+        const poppedValue = this.registers[RegisterNumbers.EAX] as DoubleWord;
+        this.registers[RegisterNumbers.EAX] = oldEAX;
         return poppedValue;
     }
 

@@ -1,6 +1,5 @@
 import { DoubleWord } from "./DoubleWord";
 import { DecodedOperandTypes } from "../enumerations/DecodedOperandTypes";
-import { EncodedOperandTypes } from "../enumerations/EncodedOperandTypes";
 
 // Operand types: Immediate, Register, Memory address
 // Access types: Direct, Indirect
@@ -27,7 +26,7 @@ export class InstructionOperand {
 	 * @param type The operands type.
 	 * @param value The operands value in binary representation.
 	 */
-    public constructor(type: DecodedOperandTypes = EncodedOperandTypes.NO, value: DoubleWord = DoubleWord.ZERO) {
+    public constructor(type: DecodedOperandTypes = DecodedOperandTypes.NO, value: DoubleWord = DoubleWord.ZERO) {
         this.type = type;
         this.value = value;
     }
